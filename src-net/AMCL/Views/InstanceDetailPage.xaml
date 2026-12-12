@@ -5,9 +5,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:core="using:AMCL.Core"
+    xmlns:vm="using:AMCL.ViewModels"
     mc:Ignorable="d">
 
+    <!--
+      单实例管理页（2026-12-13 按 PCL2 的信息架构重做）：
+      左侧二级导航 + 右侧内容区。概览 / 设置 / 七类内容各自独立，不再挤在一列长滚动里。
+    -->
     <Page.Resources>
         <!-- 卡片：统一圆角/描边/内边距，改一处就全页跟着变 -->
         <Style x:Key="CardBorderStyle" TargetType="Border">
@@ -28,6 +32,15 @@
             <Setter Property="Opacity" Value="0.65" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+
+        <!-- 左侧二级导航的条目：铺满宽度、紧凑、不显示选中框 -->
+        <Style x:Key="NavItemStyle" TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Margin" Value="4,1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
     </Page.Resources>
 
     <Grid RowSpacing="0">
@@ -36,13 +49,12 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 页头：返回 / 标题 / 启动 · 保存 -->
+        <!-- ==================== 页头 ==================== -->
         <Grid Grid.Row="0" Padding="18,10,24,10" ColumnSpacing="12"
               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -60,209 +72,480 @@
             -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="11"
                         VerticalAlignment="Center">
-                <Image Width="40" Height="40" Source="{x:Bind VM.IconSource}" Stretch="Uniform"
+                <Image Width="40" Height="40" Source="{x:Bind VM.IconSource, Mode=OneWay}" Stretch="Uniform"
                        VerticalAlignment="Center"
-                       Visibility="{x:Bind VM.HasIcon}" />
+                       Visibility="{x:Bind VM.HasIcon, Mode=OneWay}" />
                 <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="{x:Bind VM.Name}" FontSize="20" FontWeight="SemiBold"
+                    <TextBlock Text="{x:Bind VM.Name, Mode=OneWay}" FontSize="20" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{x:Bind VM.SubtitleText}" FontSize="12" Opacity="0.6" />
+                    <TextBlock Text="{x:Bind VM.SubtitleText, Mode=OneWay}" FontSize="12" Opacity="0.6" />
                 </StackPanel>
             </StackPanel>
 
-            <Button Grid.Column="3" Content="保存设置" VerticalAlignment="Center"
-                    Command="{x:Bind VM.SaveCommand}" />
-
-            <Button Grid.Column="4" Content="启动游戏" VerticalAlignment="Center"
+            <Button Grid.Column="2" Content="启动游戏" VerticalAlignment="Center"
                     Style="{StaticResource AccentButtonStyle}" Padding="22,7"
                     Command="{x:Bind VM.LaunchCommand}"
                     IsEnabled="{x:Bind VM.IsNotBusy, Mode=OneWay}" />
         </Grid>
 
-        <ScrollViewer Grid.Row="1" Padding="24,14,24,24" VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="14">
+        <!-- ==================== 主体：左导航 + 右内容 ==================== -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="196" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-                <!-- 运行设置 -->
-                <Border Style="{StaticResource CardBorderStyle}">
+            <!-- 左侧二级导航 -->
+            <Border Grid.Column="0"
+                    Background="{ThemeResource LayerFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="0,0,1,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,8,0,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="游戏" FontSize="11" Opacity="0.5" Margin="16,6,0,2" />
+                        <ListView x:Name="NavGame" SelectionMode="Single"
+                                  ItemsSource="{x:Bind VM.GameNav}"
+                                  ItemContainerStyle="{StaticResource NavItemStyle}"
+                                  SelectionChanged="NavGame_SelectionChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NavItem">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="15" />
+                                        <TextBlock Text="{x:Bind Title}" FontSize="13"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <TextBlock Text="内容" FontSize="11" Opacity="0.5" Margin="16,10,0,2" />
+                        <ListView x:Name="NavContent" SelectionMode="Single"
+                                  ItemsSource="{x:Bind VM.ContentNav}"
+                                  ItemContainerStyle="{StaticResource NavItemStyle}"
+                                  SelectionChanged="NavContent_SelectionChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NavItem">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="15" />
+                                        <TextBlock Text="{x:Bind Title}" FontSize="13"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- 右侧内容区 -->
+            <Grid Grid.Column="1">
+
+                <!-- ===== 概览 ===== -->
+                <ScrollViewer Padding="24,14,24,24" VerticalScrollBarVisibility="Auto"
+                              Visibility="{x:Bind VM.IsOverview, Mode=OneWay}">
                     <StackPanel Spacing="14">
-                        <TextBlock Text="运行设置" Style="{StaticResource CardTitleStyle}" />
 
-                        <Grid ColumnSpacing="14" RowSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                        <!-- 实例信息 -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="实例信息" Style="{StaticResource CardTitleStyle}" />
+                                <Grid ColumnSpacing="16" RowSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" MinWidth="76" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                            <!-- 内存 -->
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="最大内存"
-                                       Style="{StaticResource FieldLabelStyle}" MinWidth="76" />
-                            <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="16384"
-                                    StepFrequency="256" TickFrequency="2048"
-                                    Value="{x:Bind VM.MemoryMb, Mode=TwoWay}" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="0" Grid.Column="2" MinWidth="72"
-                                       Text="{x:Bind VM.MemoryMb, Mode=OneWay}"
-                                       VerticalAlignment="Center" HorizontalAlignment="Right"
-                                       FontSize="12" />
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Minecraft"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind VM.VersionId}"
+                                               FontSize="12" IsTextSelectionEnabled="True" />
 
-                            <!-- Java -->
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Java"
-                                       Style="{StaticResource FieldLabelStyle}" />
-                            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                                <ToggleSwitch IsOn="{x:Bind VM.AutoJava, Mode=TwoWay}"
-                                              OnContent="自动" OffContent="指定" MinWidth="0" />
-                                <ComboBox x:Name="JavaCombo" MinWidth="240"
-                                          ItemsSource="{x:Bind VM.Javas}"
-                                          DisplayMemberPath="Display"
-                                          SelectedItem="{x:Bind VM.SelectedJava, Mode=OneWay}"
-                                          SelectionChanged="JavaCombo_SelectionChanged"
-                                          IsEnabled="{x:Bind VM.IsJavaComboEnabled, Mode=OneWay}"
-                                          PlaceholderText="选择 Java" />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="模组加载器"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind VM.LoaderText}"
+                                               FontSize="12" IsTextSelectionEnabled="True" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="启动次数"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind VM.LaunchCountText, Mode=OneWay}"
+                                               FontSize="12" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="上次启动"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind VM.LastPlayedText, Mode=OneWay}"
+                                               FontSize="12" />
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="创建时间"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind VM.CreatedText}"
+                                               FontSize="12" />
+
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="游戏目录"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{x:Bind VM.GameDir}"
+                                               FontSize="11" Opacity="0.7" TextTrimming="CharacterEllipsis"
+                                               IsTextSelectionEnabled="True" VerticalAlignment="Center" />
+                                    <Button Grid.Row="5" Grid.Column="2" Content="打开"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter=""
+                                            Padding="12,3" FontSize="12" />
+                                </Grid>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Grid.Column="2" Text="{x:Bind VM.JavaHint, Mode=OneWay}"
-                                       FontSize="12" Opacity="0.6" VerticalAlignment="Center"
-                                       HorizontalAlignment="Right" MaxWidth="220"
-                                       TextTrimming="CharacterEllipsis" />
+                        </Border>
 
-                            <!-- 窗口尺寸 -->
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="窗口大小"
-                                       Style="{StaticResource FieldLabelStyle}" />
-                            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <NumberBox Value="{x:Bind VM.WindowWidth, Mode=TwoWay}"
-                                           Minimum="320" Maximum="7680" SpinButtonPlacementMode="Compact"
-                                           Width="120" Header="" />
-                                <TextBlock Text="×" VerticalAlignment="Center" Opacity="0.5" />
-                                <NumberBox Value="{x:Bind VM.WindowHeight, Mode=TwoWay}"
-                                           Minimum="240" Maximum="4320" SpinButtonPlacementMode="Compact"
-                                           Width="120" />
+                        <!-- 个性化 -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="14">
+                                <TextBlock Text="个性化" Style="{StaticResource CardTitleStyle}" />
+
+                                <!-- 图标 -->
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Image Grid.Column="0" Width="40" Height="40" Stretch="Uniform"
+                                           VerticalAlignment="Center"
+                                           Source="{x:Bind VM.IconSource, Mode=OneWay}"
+                                           Visibility="{x:Bind VM.HasIcon, Mode=OneWay}" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="实例图标" FontSize="13" />
+                                        <TextBlock Text="不设就用加载器默认图；换过之后列表卡片和页头都会跟着变。"
+                                                   FontSize="11" Opacity="0.5" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Content="更换图标…" Click="ChangeIcon_Click"
+                                            VerticalAlignment="Center" />
+                                    <Button Grid.Column="3" Content="恢复默认" Click="ResetIcon_Click"
+                                            VerticalAlignment="Center"
+                                            IsEnabled="{x:Bind VM.HasCustomIcon, Mode=OneWay}" />
+                                </Grid>
+
+                                <!-- 名称 -->
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="名称" FontSize="13"
+                                               MinWidth="40" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind VM.Name, Mode=OneWay}"
+                                               FontSize="12" Opacity="0.75" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Button Grid.Column="2" Content="重命名…" Click="Rename_Click"
+                                            VerticalAlignment="Center" />
+                                </Grid>
+
+                                <!-- 描述 -->
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="描述" FontSize="13"
+                                               MinWidth="40" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind VM.DescriptionText, Mode=OneWay}"
+                                               FontSize="12" Opacity="0.75" TextWrapping="Wrap"
+                                               VerticalAlignment="Center" />
+                                    <Button Grid.Column="2" Content="编辑描述…" Click="EditDescription_Click"
+                                            VerticalAlignment="Center" />
+                                </Grid>
+
+                                <!-- 收藏 -->
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="收藏" FontSize="13"
+                                               MinWidth="40" VerticalAlignment="Center" />
+                                    <ToggleSwitch Grid.Column="1" MinWidth="0"
+                                                  IsOn="{x:Bind VM.IsFavorite, Mode=TwoWay}"
+                                                  OnContent="已收藏（实例列表里排前面）"
+                                                  OffContent="未收藏" />
+                                </Grid>
                             </StackPanel>
+                        </Border>
 
-                            <!-- 额外 JVM 参数 -->
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="额外 JVM 参数"
-                                       Style="{StaticResource FieldLabelStyle}" />
-                            <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
-                                     Text="{x:Bind VM.ExtraJvmArgs, Mode=TwoWay}"
-                                     PlaceholderText="例如 -XX:+UseG1GC -Dfile.encoding=UTF-8（留空即用默认）"
-                                     FontFamily="Consolas" FontSize="12" />
-                        </Grid>
+                        <!-- 快捷方式 -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="快捷方式" Style="{StaticResource CardTitleStyle}" />
+                                <Grid ColumnSpacing="10" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Button Grid.Row="0" Grid.Column="0" Content="实例目录" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="" />
+                                    <Button Grid.Row="0" Grid.Column="1" Content="存档" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="saves" />
+                                    <Button Grid.Row="0" Grid.Column="2" Content="模组" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="mods" />
+                                    <Button Grid.Row="0" Grid.Column="3" Content="资源包" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="resourcepacks" />
+                                    <Button Grid.Row="1" Grid.Column="0" Content="光影" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="shaderpacks" />
+                                    <Button Grid.Row="1" Grid.Column="1" Content="截图" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="screenshots" />
+                                    <Button Grid.Row="1" Grid.Column="2" Content="日志" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="logs" />
+                                    <Button Grid.Row="1" Grid.Column="3" Content="崩溃报告" HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="crash" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 高级管理 -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="12">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="高级管理" Style="{StaticResource CardTitleStyle}" />
+                                    <TextBlock Text="导出启动脚本 = 生成一个双击就能开游戏的 .bat；测试游戏只检查参数、不真的启动。"
+                                               FontSize="11" Opacity="0.5" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Grid ColumnSpacing="10" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Button Grid.Row="0" Grid.Column="0" Content="导出启动脚本…"
+                                            HorizontalAlignment="Stretch" Click="ExportScript_Click"
+                                            IsEnabled="{x:Bind VM.IsNotBusy, Mode=OneWay}" />
+                                    <Button Grid.Row="0" Grid.Column="1" Content="测试游戏"
+                                            HorizontalAlignment="Stretch"
+                                            Command="{x:Bind VM.TestLaunchCommand}"
+                                            IsEnabled="{x:Bind VM.IsNotBusy, Mode=OneWay}" />
+                                    <Button Grid.Row="0" Grid.Column="2" Content="补全文件"
+                                            HorizontalAlignment="Stretch"
+                                            ToolTipService.ToolTip="按版本 JSON 检查 client.jar / libraries / assets，缺的下回来"
+                                            Command="{x:Bind VM.RepairFilesCommand}"
+                                            IsEnabled="{x:Bind VM.IsNotBusy, Mode=OneWay}" />
+                                    <Button Grid.Row="1" Grid.Column="0" Content="重置设置"
+                                            HorizontalAlignment="Stretch" Click="ResetSettings_Click" />
+                                    <Button Grid.Row="1" Grid.Column="1" Content="修补核心"
+                                            HorizontalAlignment="Stretch"
+                                            ToolTipService.ToolTip="改模组加载器（等于给这个版本换/装 Forge、Fabric 等）"
+                                            Click="InstallLoader_Click" />
+                                    <Button Grid.Row="1" Grid.Column="2" Content="删除实例"
+                                            HorizontalAlignment="Stretch" Click="DeleteInstance_Click">
+                                        <Button.Foreground>
+                                            <SolidColorBrush Color="{ThemeResource SystemFillColorCritical}" />
+                                        </Button.Foreground>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 日志 -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2">
+                                        <TextBlock Text="日志" Style="{StaticResource CardTitleStyle}" />
+                                        <TextBlock Text="{x:Bind VM.LogSourceText, Mode=OneWay}"
+                                                   FontSize="12" Opacity="0.6" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="刷新日志" VerticalAlignment="Center"
+                                            Command="{x:Bind VM.RefreshLogCommand}" />
+                                </Grid>
+                                <TextBox Text="{x:Bind VM.LogText, Mode=OneWay}"
+                                         IsReadOnly="True" AcceptsReturn="True" Height="200"
+                                         FontFamily="Consolas" FontSize="11"
+                                         TextWrapping="NoWrap"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{x:Bind VM.StatusText, Mode=OneWay}" FontSize="12" Opacity="0.55" />
                     </StackPanel>
-                </Border>
+                </ScrollViewer>
 
-                <!-- 目录入口 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="12">
-                        <TextBlock Text="目录" Style="{StaticResource CardTitleStyle}" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="游戏目录" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="" />
-                            <Button Content="存档" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="saves" />
-                            <Button Content="模组" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="mods" />
-                            <Button Content="日志" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="logs" />
-                            <Button Content="资源包" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="resourcepacks" />
-                            <Button Content="光影" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="shaderpacks" />
-                            <Button Content="截图" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="screenshots" />
-                            <Button Content="崩溃报告" Command="{x:Bind VM.OpenDirCommand}" CommandParameter="crash" />
-                        </StackPanel>
-                        <TextBlock Text="{x:Bind VM.GameDir}" FontSize="11" Opacity="0.45"
-                                   TextTrimming="CharacterEllipsis" />
+                <!-- ===== 设置 ===== -->
+                <ScrollViewer Padding="24,14,24,24" VerticalScrollBarVisibility="Auto"
+                              Visibility="{x:Bind VM.IsSettings, Mode=OneWay}">
+                    <StackPanel Spacing="14">
+
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel Spacing="14">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="运行设置" Style="{StaticResource CardTitleStyle}" />
+                                        <TextBlock Text="只影响这个实例，不动别的实例和全局设置。"
+                                                   FontSize="11" Opacity="0.5" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="保存设置" VerticalAlignment="Center"
+                                            Command="{x:Bind VM.SaveCommand}" />
+                                </Grid>
+
+                                <Grid ColumnSpacing="14" RowSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <!-- 内存 -->
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="最大内存"
+                                               Style="{StaticResource FieldLabelStyle}" MinWidth="76" />
+                                    <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="16384"
+                                            StepFrequency="256" TickFrequency="2048"
+                                            Value="{x:Bind VM.MemoryMb, Mode=TwoWay}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Row="0" Grid.Column="2" MinWidth="72"
+                                               Text="{x:Bind VM.MemoryMb, Mode=OneWay}"
+                                               VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               FontSize="12" />
+
+                                    <!-- Java -->
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Java"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                        <ToggleSwitch IsOn="{x:Bind VM.AutoJava, Mode=TwoWay}"
+                                                      OnContent="自动" OffContent="指定" MinWidth="0" />
+                                        <ComboBox x:Name="JavaCombo" MinWidth="240"
+                                                  ItemsSource="{x:Bind VM.Javas}"
+                                                  DisplayMemberPath="Display"
+                                                  SelectedItem="{x:Bind VM.SelectedJava, Mode=OneWay}"
+                                                  SelectionChanged="JavaCombo_SelectionChanged"
+                                                  IsEnabled="{x:Bind VM.IsJavaComboEnabled, Mode=OneWay}"
+                                                  PlaceholderText="选择 Java" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{x:Bind VM.JavaHint, Mode=OneWay}"
+                                               FontSize="12" Opacity="0.6" VerticalAlignment="Center"
+                                               HorizontalAlignment="Right" MaxWidth="220"
+                                               TextTrimming="CharacterEllipsis" />
+
+                                    <!-- 窗口尺寸 -->
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="窗口大小"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                        <NumberBox Value="{x:Bind VM.WindowWidth, Mode=TwoWay}"
+                                                   Minimum="320" Maximum="7680" SpinButtonPlacementMode="Compact"
+                                                   Width="120" />
+                                        <TextBlock Text="×" VerticalAlignment="Center" Opacity="0.5" />
+                                        <NumberBox Value="{x:Bind VM.WindowHeight, Mode=TwoWay}"
+                                                   Minimum="240" Maximum="4320" SpinButtonPlacementMode="Compact"
+                                                   Width="120" />
+                                    </StackPanel>
+
+                                    <!-- 额外 JVM 参数 -->
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="额外 JVM 参数"
+                                               Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                             Text="{x:Bind VM.ExtraJvmArgs, Mode=TwoWay}"
+                                             PlaceholderText="例如 -XX:+UseG1GC -Dfile.encoding=UTF-8（留空即用默认）"
+                                             FontFamily="Consolas" FontSize="12" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 模组加载器 -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="模组加载器" Style="{StaticResource CardTitleStyle}" />
+                                    <TextBlock Text="{x:Bind VM.LoaderText, Mode=OneWay}" FontSize="12" Opacity="0.6"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="没装加载器就装一个；已装的可换版本。改的是这个实例，不影响别的实例。"
+                                               FontSize="11" Opacity="0.45" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="安装模组加载器" VerticalAlignment="Center"
+                                        Style="{StaticResource AccentButtonStyle}" Padding="18,6"
+                                        Click="InstallLoader_Click" />
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="{x:Bind VM.StatusText, Mode=OneWay}" FontSize="12" Opacity="0.55" />
                     </StackPanel>
-                </Border>
+                </ScrollViewer>
 
-                <!-- 图标：从列表卡片的「…」菜单搬过来的（2026-12-12 哥哥：三点菜单太藏，功能都收进单实例页） -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <Grid ColumnSpacing="14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                <!-- ===== 内容：模组 / 资源包 / 光影 / 存档 / 截图 / 投影 / 服务器 共用 ===== -->
+                <Grid Padding="24,14,24,20" RowSpacing="12"
+                      Visibility="{x:Bind VM.IsContent, Mode=OneWay}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                        <Image Grid.Column="0" Width="48" Height="48" Stretch="Uniform"
-                               VerticalAlignment="Center"
-                               Source="{x:Bind VM.IconSource, Mode=OneWay}"
-                               Visibility="{x:Bind VM.HasIcon, Mode=OneWay}" />
-
-                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock Text="实例图标" Style="{StaticResource CardTitleStyle}" />
-                            <TextBlock Text="不设就用加载器默认图；换过之后列表卡片和这页页头都会跟着变。"
-                                       FontSize="12" Opacity="0.6" TextWrapping="Wrap" />
-                        </StackPanel>
-
-                        <Button Grid.Column="2" Content="更换图标…" Click="ChangeIcon_Click"
-                                VerticalAlignment="Center" />
-                        <Button Grid.Column="3" Content="恢复默认" Click="ResetIcon_Click"
-                                VerticalAlignment="Center"
-                                IsEnabled="{x:Bind VM.HasCustomIcon, Mode=OneWay}" />
-                    </Grid>
-                </Border>
-
-                <!-- 模组加载器：安装 / 更换 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="3">
-                            <TextBlock Text="模组加载器" Style="{StaticResource CardTitleStyle}" />
-                            <TextBlock Text="{x:Bind VM.LoaderText}" FontSize="12" Opacity="0.6"
-                                       TextWrapping="Wrap" />
-                            <TextBlock Text="没装加载器就装一个；已装的可换版本。改的是这个实例，不影响别的实例。"
-                                       FontSize="11" Opacity="0.45" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="安装模组加载器" VerticalAlignment="Center"
-                                Style="{StaticResource AccentButtonStyle}" Padding="18,6"
-                                Click="InstallLoader_Click" />
-                    </Grid>
-                </Border>
-
-                <!--
-                  内容管理：模组 / 资源包 / 光影 三合一。
-                  三者交互完全一样（一个文件一个条目、.disabled 表示禁用、删除、打开目录），
-                  所以共用一份列表，只换扫描目录和空态文案——不写三套重复卡片。
-                -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="10">
+                    <StackPanel Grid.Row="0" Spacing="10">
                         <Grid ColumnSpacing="9">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Spacing="2">
-                                <TextBlock Text="{x:Bind VM.ContentTitle, Mode=OneWay}"
-                                           Style="{StaticResource CardTitleStyle}" />
-                                <TextBlock Text="{x:Bind VM.ContentCountText, Mode=OneWay}"
+                                <TextBlock Text="{x:Bind VM.AreaTitle, Mode=OneWay}" FontSize="16"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="{x:Bind VM.AreaCountText, Mode=OneWay}"
                                            FontSize="12" Opacity="0.6" />
                             </StackPanel>
-                            <Button Grid.Column="1" Content="打开目录" VerticalAlignment="Center"
-                                    Command="{x:Bind VM.OpenContentDirCommand}" />
-                            <Button Grid.Column="2" Content="启用 / 禁用" VerticalAlignment="Center"
-                                    Command="{x:Bind VM.ToggleContentCommand}"
-                                    IsEnabled="{x:Bind VM.HasContent, Mode=OneWay}" />
-                            <Button Grid.Column="3" Content="删除" VerticalAlignment="Center"
-                                    Click="DeleteContent_Click"
-                                    IsEnabled="{x:Bind VM.HasContent, Mode=OneWay}" />
+                            <Button Grid.Column="1" Content="刷新" VerticalAlignment="Center"
+                                    Command="{x:Bind VM.RefreshContentCommand}" />
+                            <Button Grid.Column="2" Content="打开目录" VerticalAlignment="Center"
+                                    Command="{x:Bind VM.OpenAreaDirCommand}" />
+                            <Button Grid.Column="3" Content="启用 / 禁用" VerticalAlignment="Center"
+                                    Visibility="{x:Bind VM.AreaCanToggle, Mode=OneWay}"
+                                    Command="{x:Bind VM.ToggleItemCommand}"
+                                    IsEnabled="{x:Bind VM.HasItems, Mode=OneWay}" />
+                            <Button Grid.Column="4" Content="删除" VerticalAlignment="Center"
+                                    Visibility="{x:Bind VM.AreaCanDelete, Mode=OneWay}"
+                                    Click="DeleteItem_Click"
+                                    IsEnabled="{x:Bind VM.HasItems, Mode=OneWay}" />
                         </Grid>
+                        <TextBlock Text="{x:Bind VM.AreaDir, Mode=OneWay}" FontSize="11" Opacity="0.45"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
 
-                        <SelectorBar x:Name="KindBar" SelectionChanged="KindBar_SelectionChanged">
-                            <SelectorBarItem Text="模组" IsSelected="True" />
-                            <SelectorBarItem Text="资源包" />
-                            <SelectorBarItem Text="光影" />
-                        </SelectorBar>
-
-                        <ListView x:Name="ContentList" MaxHeight="240"
-                                  ItemsSource="{x:Bind VM.Contents}"
-                                  SelectedItem="{x:Bind VM.SelectedContent, Mode=OneWay}"
-                                  SelectionChanged="ContentList_SelectionChanged"
-                                  SelectionMode="Single">
+                    <Grid Grid.Row="1">
+                        <ListView x:Name="ContentList"
+                                  ItemsSource="{x:Bind VM.Items}"
+                                  SelectionMode="Single"
+                                  DoubleTapped="ContentList_DoubleTapped"
+                                  SelectionChanged="ContentList_SelectionChanged">
                             <ListView.ItemContainerStyle>
                                 <Style TargetType="ListViewItem">
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -270,22 +553,27 @@
                                 </Style>
                             </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="core:ModEntry">
+                                <DataTemplate x:DataType="vm:ContentRow">
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Spacing="1">
-                                            <TextBlock Text="{x:Bind DisplayName}" FontSize="13"
+                                        <Image Grid.Column="0" Width="46" Height="28" Stretch="UniformToFill"
+                                               VerticalAlignment="Center"
+                                               Source="{x:Bind Icon}"
+                                               Visibility="{x:Bind HasIcon}" />
+                                        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Title}" FontSize="13"
                                                        TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{x:Bind Subtitle}" FontSize="11" Opacity="0.5"
                                                        TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
-                                        <Border Grid.Column="1" CornerRadius="4" Padding="6,1"
+                                        <Border Grid.Column="2" CornerRadius="4" Padding="6,1"
                                                 Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
                                                 VerticalAlignment="Center"
-                                                Visibility="{x:Bind IsDisabled, Mode=OneWay}">
+                                                Visibility="{x:Bind IsDisabled}">
                                             <TextBlock Text="已禁用" FontSize="11" />
                                         </Border>
                                     </Grid>
@@ -293,59 +581,17 @@
                             </ListView.ItemTemplate>
                         </ListView>
 
-                        <TextBlock Text="{x:Bind VM.ContentEmptyHint, Mode=OneWay}"
-                                   FontSize="11" Opacity="0.45" TextWrapping="Wrap"
-                                   Visibility="{x:Bind VM.HasNoContent, Mode=OneWay}" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 日志 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="10">
-                        <Grid ColumnSpacing="9">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="2">
-                                <TextBlock Text="日志" Style="{StaticResource CardTitleStyle}" />
-                                <TextBlock Text="{x:Bind VM.LogSourceText, Mode=OneWay}"
-                                           FontSize="12" Opacity="0.6" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Content="刷新日志" VerticalAlignment="Center"
-                                    Command="{x:Bind VM.RefreshLogCommand}" />
-                        </Grid>
-
-                        <TextBox Text="{x:Bind VM.LogText, Mode=OneWay}"
-                                 IsReadOnly="True" AcceptsReturn="True" Height="220"
-                                 FontFamily="Consolas" FontSize="11"
-                                 TextWrapping="NoWrap"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 危险区 -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="删除实例" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                            <TextBlock Text="可以选择保留存档，或连游戏目录一起删掉"
-                                       FontSize="12" Opacity="0.6" />
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8"
+                                    MaxWidth="460"
+                                    Visibility="{x:Bind VM.HasNoItems, Mode=OneWay}">
+                            <FontIcon Glyph="&#xE8B7;" FontSize="30" Opacity="0.25" />
+                            <TextBlock Text="{x:Bind VM.AreaEmptyHint, Mode=OneWay}"
+                                       FontSize="12" Opacity="0.5" TextWrapping="Wrap"
+                                       TextAlignment="Center" />
                         </StackPanel>
-                        <Button Grid.Column="1" Content="删除实例" VerticalAlignment="Center"
-                                Click="DeleteInstance_Click" />
                     </Grid>
-                </Border>
-
-                <!-- 状态行 -->
-                <TextBlock Text="{x:Bind VM.StatusText, Mode=OneWay}" FontSize="12" Opacity="0.55" />
-            </StackPanel>
-        </ScrollViewer>
+                </Grid>
+            </Grid>
+        </Grid>
     </Grid>
 </Page>

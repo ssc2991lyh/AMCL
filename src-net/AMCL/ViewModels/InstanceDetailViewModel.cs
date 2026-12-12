@@ -7,9 +7,48 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace AMCL.ViewModels;
 
+/// <summary>详情页右侧当前显示哪一块（左侧二级导航切换的）。</summary>
+public enum DetailSection
+{
+    /// <summary>概览：实例信息 / 个性化 / 快捷方式 / 高级管理 / 日志。</summary>
+    Overview,
+
+    /// <summary>设置：内存 / Java / 窗口 / JVM 参数 / 模组加载器。</summary>
+    Settings,
+
+    /// <summary>内容管理：模组、资源包、光影、存档、截图、投影原理图、服务器 七选一。</summary>
+    Content,
+}
+
+/// <summary>左侧二级导航的一项。</summary>
+public sealed class NavItem
+{
+    public NavItem(string title, string glyph, DetailSection section, ContentArea? area = null)
+    {
+        Title = title;
+        Glyph = glyph;
+        Section = section;
+        Area = area;
+    }
+
+    public string Title { get; }
+
+    /// <summary>Segoe Fluent Icons 字形。</summary>
+    public string Glyph { get; }
+
+    public DetailSection Section { get; }
+
+    /// <summary>Section == Content 时，指向哪个内容区。</summary>
+    public ContentArea? Area { get; }
+}
+
 /// <summary>
-/// 单实例管理 VM：运行设置（内存 / Java / 额外参数 / 窗口）、模组列表、目录入口、日志、删除。
-/// 定位实例用 Name——创建时同版本不能重复建实例，所以 Name 实际唯一，且改目录名后存档也跟着走。
+/// 单实例管理 VM：按 PCL 的信息架构分成「左侧二级导航 + 右侧内容」。
+/// <list type="bullet">
+/// <item>概览：实例信息 / 个性化（图标、名称、描述、收藏）/ 快捷方式 / 高级管理 / 日志</item>
+/// <item>设置：内存、Java、窗口、额外 JVM 参数、模组加载器</item>
+/// <item>内容：模组 / 资源包 / 光影 / 存档 / 截图 / 投影原理图 / 服务器（七类共用一套列表）</item>
+/// </list>
 /// </summary>
 public partial class InstanceDetailViewModel : ObservableObject
 {
@@ -29,6 +68,24 @@ public partial class InstanceDetailViewModel : ObservableObject
         _windowWidth = Instance.WindowWidth > 0 ? Instance.WindowWidth : 854;
         _windowHeight = Instance.WindowHeight > 0 ? Instance.WindowHeight : 480;
         _autoJava = string.IsNullOrWhiteSpace(Instance.JavaPath);
+        _description = Instance.Description ?? "";
+        _isFavorite = Instance.IsFavorite;
+
+        GameNav = new List<NavItem>
+        {
+            new("概览", "\uE80F", DetailSection.Overview),
+            new("设置", "\uE713", DetailSection.Settings),
+        };
+        ContentNav = new List<NavItem>
+        {
+            new("模组", "\uE74C", DetailSection.Content, ContentArea.Mod),
+            new("资源包", "\uE7B8", DetailSection.Content, ContentArea.ResourcePack),
+            new("光影", "\uE76C", DetailSection.Content, ContentArea.ShaderPack),
+            new("存档", "\uE8B7", DetailSection.Content, ContentArea.Save),
+            new("截图", "\uE91B", DetailSection.Content, ContentArea.Screenshot),
+            new("投影原理图", "\uE7C5", DetailSection.Content, ContentArea.Schematic),
+            new("服务器", "\uE774", DetailSection.Content, ContentArea.Server),
+        };
 
         RefreshContent();
         RefreshLog();
@@ -48,6 +105,8 @@ public partial class InstanceDetailViewModel : ObservableObject
     }
 
     public GameInstance Instance { get; }
+
+    // ==================== 基本展示 ====================
 
     /// <summary>
     /// 页头图标：和实例列表卡片同一套规则——自定义图优先，没设就按加载器取内嵌素材。
@@ -84,18 +143,295 @@ public partial class InstanceDetailViewModel : ObservableObject
     /// <summary>页头副标题：版本 · 加载器。</summary>
     public string SubtitleText => $"{VersionId} · {LoaderText}";
 
-    /// <summary>启动按钮可用性（启动中禁用，防连点开两个进程）。</summary>
-    public bool IsNotBusy => !IsBusy;
+    public string GameDir => _services.GameDirFor(Instance);
+
+    /// <summary>游戏目录是不是本实例独占（导入实例可能指向整个 .minecraft，删除时要保护）。</summary>
+    public bool GameDirIsShared
+    {
+        get
+        {
+            var target = Path.GetFullPath(GameDir).TrimEnd(Path.DirectorySeparatorChar);
+            var baseDir = Path.GetFullPath(_services.BaseDir).TrimEnd(Path.DirectorySeparatorChar);
+            return string.Equals(target, baseDir, StringComparison.OrdinalIgnoreCase)
+                   || target.StartsWith(Path.Combine(baseDir, "versions") + Path.DirectorySeparatorChar,
+                       StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    // ---------- 概览：实例信息 ----------
+
+    public string LaunchCountText => Instance.LaunchCount <= 0
+        ? "还没启动过"
+        : $"共 {Instance.LaunchCount} 次";
 
     public string LastPlayedText => Instance.LastPlayed == default
         ? "还没启动过"
         : Instance.LastPlayed.ToString("yyyy-MM-dd HH:mm");
 
-    public string GameDir => _services.GameDirFor(Instance);
+    public string DescriptionText => string.IsNullOrWhiteSpace(Instance.Description)
+        ? "还没有描述。写两句话，方便以后认出这个整合包是干嘛的。"
+        : Instance.Description!;
 
-    public string ModsDir => Path.Combine(GameDir, "mods");
+    // ==================== 左侧二级导航 ====================
 
-    // ---------- 运行设置 ----------
+    public List<NavItem> GameNav { get; }
+    public List<NavItem> ContentNav { get; }
+
+    [ObservableProperty] private DetailSection _section = DetailSection.Overview;
+
+    public bool IsOverview => Section == DetailSection.Overview;
+    public bool IsSettings => Section == DetailSection.Settings;
+    public bool IsContent => Section == DetailSection.Content;
+
+    partial void OnSectionChanged(DetailSection value)
+    {
+        OnPropertyChanged(nameof(IsOverview));
+        OnPropertyChanged(nameof(IsSettings));
+        OnPropertyChanged(nameof(IsContent));
+    }
+
+    /// <summary>点左侧导航时调用（View 的 SelectionChanged 里转过来）。</summary>
+    public void SelectSection(NavItem item)
+    {
+        if (item.Area is { } area) CurrentArea = area;
+        Section = item.Section;
+        if (item.Section == DetailSection.Content) RefreshContent();
+        if (item.Section == DetailSection.Overview) ReloadStats();
+    }
+
+    // ==================== 概览：个性化 ====================
+
+    [ObservableProperty] private bool _isFavorite;
+
+    public string FavoriteText => IsFavorite ? "已收藏" : "收藏";
+
+    partial void OnIsFavoriteChanged(bool value)
+    {
+        OnPropertyChanged(nameof(FavoriteText));
+        Instance.IsFavorite = value;
+        SaveToDisk();
+    }
+
+    [ObservableProperty] private string _description = "";
+
+    /// <summary>保存描述（View 弹输入框，确认后调它）。</summary>
+    public void ApplyDescription(string? text)
+    {
+        Instance.Description = string.IsNullOrWhiteSpace(text) ? null : text!.Trim();
+        Description = Instance.Description ?? "";
+        SaveToDisk();
+        OnPropertyChanged(nameof(DescriptionText));
+        StatusText = "描述已保存";
+    }
+
+    /// <summary>
+    /// 重命名实例。返回空串表示成功，否则是给用户看的失败原因。
+    /// <para>本启动器自己建的实例目录是 <c>games\&lt;名字&gt;</c>，改名要连目录一起搬；
+    /// 从现成 .minecraft 导入的实例 <see cref="GameInstance.GameDir"/> 是写死的绝对路径，
+    /// 名字只是标识，所以不动磁盘。</para>
+    /// </summary>
+    public string Rename(string? newName)
+    {
+        var wanted = (newName ?? "").Trim();
+        if (wanted.Length == 0) return "名字不能为空。";
+        if (wanted == Instance.Name) return "";
+        if (wanted.IndexOfAny(new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) >= 0)
+            return "名字里不能有 \\ / : * ? \" < > | 这些字符。";
+
+        var all = InstanceStore.Load(_services.BaseDir);
+        if (all.Any(i => !ReferenceEquals(i, Instance)
+                         && string.Equals(i.Name, wanted, StringComparison.OrdinalIgnoreCase)))
+        {
+            return $"已经有叫「{wanted}」的实例了。";
+        }
+
+        var oldName = Instance.Name;
+        try
+        {
+            // 只有「目录跟着名字走」的实例才需要搬文件夹
+            if (string.IsNullOrEmpty(Instance.GameDir))
+            {
+                var oldDir = Path.Combine(_services.BaseDir, "games", oldName);
+                var newDir = Path.Combine(_services.BaseDir, "games", wanted);
+                if (Directory.Exists(oldDir) && !Directory.Exists(newDir))
+                    Directory.Move(oldDir, newDir);
+            }
+
+            Instance.Name = wanted;
+            var idx = all.FindIndex(i => i.Id == Instance.Id);
+            if (idx >= 0) all[idx] = Instance;
+            else all.Add(Instance);
+            InstanceStore.Save(_services.BaseDir, all);
+
+            OnPropertyChanged(nameof(Name));
+            OnPropertyChanged(nameof(SubtitleText));
+            Helpers.DebugLog.Write($"实例改名: {oldName} → {wanted}");
+            StatusText = $"已改名：{oldName} → {wanted}";
+            return "";
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "InstanceDetailViewModel.Rename");
+            return "改名失败: " + ex.Message;
+        }
+    }
+
+    // ==================== 内容管理（七类共用） ====================
+
+    [ObservableProperty] private ContentArea _currentArea = ContentArea.Mod;
+
+    public ContentAreaInfo AreaInfo => ContentAreas.Get(CurrentArea);
+
+    /// <summary>标题（模组管理 / 存档管理 …）。</summary>
+    public string AreaTitle => AreaInfo.Title;
+
+    public string AreaShortLabel => AreaInfo.ShortLabel;
+
+    public string AreaDir => ContentScanner.Dir(GameDir, CurrentArea);
+
+    [ObservableProperty] private string _areaCountText = "";
+
+    [ObservableProperty] private string _areaEmptyHint = "";
+
+    /// <summary>这一类能不能启用/禁用（只有模组 / 资源包 / 光影能）。</summary>
+    public bool AreaCanToggle => AreaInfo.CanToggle;
+
+    /// <summary>这一类能不能删（服务器列表只读，不给删）。</summary>
+    public bool AreaCanDelete => CurrentArea != ContentArea.Server;
+
+    /// <summary>删除是否进回收站（存档 / 截图 / 投影 是用户劳动成果，删错没法找回）。</summary>
+    public bool AreaDeletesToRecycle =>
+        CurrentArea is ContentArea.Save or ContentArea.Screenshot or ContentArea.Schematic;
+
+    public ObservableCollection<ContentRow> Items { get; } = new();
+
+    [ObservableProperty] private ContentRow? _selectedItem;
+
+    public bool HasItems => Items.Count > 0;
+    public bool HasNoItems => Items.Count == 0;
+
+    partial void OnCurrentAreaChanged(ContentArea value)
+    {
+        OnPropertyChanged(nameof(AreaInfo));
+        OnPropertyChanged(nameof(AreaTitle));
+        OnPropertyChanged(nameof(AreaShortLabel));
+        OnPropertyChanged(nameof(AreaDir));
+        OnPropertyChanged(nameof(AreaCanToggle));
+        OnPropertyChanged(nameof(AreaCanDelete));
+        OnPropertyChanged(nameof(AreaDeletesToRecycle));
+        RefreshContent();
+    }
+
+    /// <summary>按当前类型重扫目录。切类型、增删改之后都要调。</summary>
+    [RelayCommand]
+    public void RefreshContent()
+    {
+        var keep = SelectedItem?.Item.Path;
+        Items.Clear();
+        foreach (var item in ContentScanner.Scan(GameDir, CurrentArea)) Items.Add(new ContentRow(item));
+        SelectedItem = Items.FirstOrDefault(i => i.Item.Path == keep) ?? Items.FirstOrDefault();
+
+        var info = AreaInfo;
+        AreaEmptyHint = info.EmptyHint;
+        var enabled = Items.Count(i => i.Item.Enabled);
+        AreaCountText = Items.Count == 0
+            ? $"还没有{info.ShortLabel}"
+            : info.CanToggle
+                ? $"共 {Items.Count} 个，启用 {enabled} 个"
+                : $"共 {Items.Count} 个";
+        if (CurrentArea == ContentArea.Server && Items.Count > 0)
+            AreaCountText += "（只读，改服务器请进游戏里操作）";
+
+        OnPropertyChanged(nameof(HasItems));
+        OnPropertyChanged(nameof(HasNoItems));
+    }
+
+    /// <summary>切换启用/禁用（改 .disabled 后缀，游戏自己会忽略）。</summary>
+    [RelayCommand]
+    private void ToggleItem()
+    {
+        if (SelectedItem is not { } row) return;
+        if (!AreaCanToggle)
+        {
+            StatusText = "这一类内容不支持启用/禁用。";
+            return;
+        }
+        try
+        {
+            var wasEnabled = row.Item.Enabled;
+            ContentScanner.SetEnabled(row.Item, !wasEnabled);
+            RefreshContent();
+            StatusText = (wasEnabled ? "已禁用 " : "已启用 ") + row.RawName;
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("切换失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>删除选中条目。确认框由 View 弹（VM 不碰 UI）。</summary>
+    public void DeleteItem(ContentRow row)
+    {
+        if (CurrentArea == ContentArea.Server)
+        {
+            ErrorRaised?.Invoke("服务器列表是只读的，删服务器请进游戏「多人游戏」里操作。");
+            return;
+        }
+
+        var target = row.Item.Path;
+        try
+        {
+            if (AreaDeletesToRecycle)
+            {
+                if (!FileOps.DeleteToRecycleBin(target))
+                    throw new IOException("移到回收站失败（可能文件被占用）。");
+            }
+            else if (row.Item.IsFolder) Directory.Delete(target, true);
+            else File.Delete(target);
+
+            RefreshContent();
+            StatusText = (AreaDeletesToRecycle ? "已移到回收站：" : "已删除：") + row.RawName;
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("删除失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>打开这一类内容的目录（不存在就先建，玩家丢文件不用自己找路径）。</summary>
+    [RelayCommand]
+    private void OpenAreaDir()
+    {
+        try
+        {
+            Directory.CreateDirectory(AreaDir);
+            Process.Start(new ProcessStartInfo(AreaDir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("打开目录失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>在资源管理器里定位选中条目（双击列表项）。</summary>
+    public void RevealItem(ContentRow? row)
+    {
+        var target = row?.Item.Path;
+        if (string.IsNullOrEmpty(target)) return;
+        try
+        {
+            if (File.Exists(target))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true });
+            else if (Directory.Exists(target))
+                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("打开位置失败: " + ex.Message);
+        }
+    }
+
+    // ==================== 运行设置 ====================
 
     [ObservableProperty] private double _memoryMb;
     [ObservableProperty] private string _extraJvmArgs = "";
@@ -119,45 +455,6 @@ public partial class InstanceDetailViewModel : ObservableObject
     /// <summary>开了「自动选择」时下拉框锁住，避免语义打架。</summary>
     public bool IsJavaComboEnabled => !AutoJava;
 
-    // ---------- 内容管理（模组 / 资源包 / 光影）----------
-
-    /// <summary>
-    /// 当前内容类型（0=模组 1=资源包 2=光影）。三种东西是同一套交互：
-    /// 一个文件一个条目、启用/禁用靠 .disabled 后缀、删除、打开目录，所以共用一份列表，
-    /// 只按类型换扫描目录和空态文案，不写三套重复代码。
-    /// </summary>
-    [ObservableProperty] private int _contentKindIndex;
-
-    public ContentKind ContentKind =>
-        (ContentKind)Math.Clamp(ContentKindIndex, 0, 2);
-
-    public ObservableCollection<ModEntry> Contents { get; } = new();
-    [ObservableProperty] private ModEntry? _selectedContent;
-    [ObservableProperty] private string _contentCountText = "";
-    [ObservableProperty] private string _contentEmptyHint = "";
-    [ObservableProperty] private string _contentTitle = "模组";
-
-    public bool HasContent => Contents.Count > 0;
-    public bool HasNoContent => Contents.Count == 0;
-
-    /// <summary>当前类型对应的目录（打开目录 / 空态提示用）。</summary>
-    public string ContentDir => Path.Combine(GameDir, ModScanner.SubDir(ContentKind));
-
-    // ---------- 日志 ----------
-
-    [ObservableProperty] private string _logText = "";
-    [ObservableProperty] private string _logSourceText = "";
-
-    // ---------- 状态 ----------
-
-    [ObservableProperty] private string _statusText = "";
-    [ObservableProperty] private bool _isBusy;
-
-    public event Action<string>? ErrorRaised;
-    public event Action<string>? InfoRaised;
-    /// <summary>实例已被删除：View 应退回列表页。</summary>
-    public event Action? Deleted;
-
     partial void OnAutoJavaChanged(bool value)
     {
         OnPropertyChanged(nameof(JavaHint));
@@ -166,8 +463,6 @@ public partial class InstanceDetailViewModel : ObservableObject
     }
 
     partial void OnSelectedJavaChanged(JavaInfo? value) => OnPropertyChanged(nameof(JavaHint));
-
-    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(IsNotBusy));
 
     private async Task LoadJavasAsync()
     {
@@ -197,236 +492,26 @@ public partial class InstanceDetailViewModel : ObservableObject
         }
     }
 
-    // ---------- 保存 / 启动 ----------
+    // ==================== 状态 / 事件 ====================
 
-    /// <summary>把界面上的设置写回实例并落盘（离开页面、启动前都会调）。</summary>
-    [RelayCommand]
-    private void Save()
-    {
-        // 已经被删除的实例不许再落盘。
-        // ⚠️ 删除后页面会 GoBack → Unloaded → SaveCommand，旧实现的 `else all.Add(Instance)`
-        // 会把刚删掉的实例原样加回去：用户看到「提示已删除」但条目还在、怎么删都删不掉（2026-10-25 修）。
-        if (_deleted)
-        {
-            Helpers.DebugLog.Write($"InstanceDetail.Save: 实例已删除，跳过落盘 name={Instance.Name}");
-            return;
-        }
+    [ObservableProperty] private string _statusText = "";
+    [ObservableProperty] private bool _isBusy;
 
-        Instance.MemoryMb = (int)Math.Round(MemoryMb);
-        Instance.ExtraJvmArgs = string.IsNullOrWhiteSpace(ExtraJvmArgs) ? null : ExtraJvmArgs.Trim();
-        Instance.WindowWidth = (int)Math.Round(WindowWidth);
-        Instance.WindowHeight = (int)Math.Round(WindowHeight);
-        Instance.JavaPath = AutoJava ? null : SelectedJava?.JavaPath;
+    /// <summary>启动按钮可用性（启动中禁用，防连点开两个进程）。</summary>
+    public bool IsNotBusy => !IsBusy;
 
-        var all = InstanceStore.Load(_services.BaseDir);
-        var idx = all.FindIndex(i => i.Name == Instance.Name);
-        // 找不到就说明这个实例已经从列表里消失了（别处删的）：这里只记日志，绝不 Add 回去
-        if (idx >= 0) all[idx] = Instance;
-        else Helpers.DebugLog.Write($"InstanceDetail.Save: 列表中已无 {Instance.Name}，放弃写回");
-        InstanceStore.Save(_services.BaseDir, all);
-        StatusText = "设置已保存";
-    }
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(IsNotBusy));
 
-    [RelayCommand]
-    private async Task LaunchAsync()
-    {
-        if (IsBusy) return;
-        Save(); // 先落盘，启动读的是文件里的配置
-        IsBusy = true;
-        StatusText = "正在启动…";
-        try
-        {
-            await App.LaunchVM.RunAsync(_services, Instance);
-            Instance.LastPlayed = DateTime.Now;
-            var all = InstanceStore.Load(_services.BaseDir);
-            var idx = all.FindIndex(i => i.Name == Instance.Name);
-            if (idx >= 0) all[idx] = Instance;
-            InstanceStore.Save(_services.BaseDir, all);
-            StatusText = "游戏已启动";
-            InfoRaised?.Invoke($"游戏进程已拉起，存档目录：{GameDir}");
-            RefreshLog();
-        }
-        catch (JavaNotInstalledException ex)
-        {
-            Helpers.DebugLog.Write($"Detail: 启动缺 Java {ex.RequiredMajor} name={Instance.Name}");
-            StatusText = "";
-            ErrorRaised?.Invoke(
-                $"没找到能跑这个版本的 Java（需要 Java {ex.RequiredMajor}）。\n可以去「Java 管理」添加，或在本页指定一份。");
-        }
-        catch (GameExitedException ex)
-        {
-            Helpers.DebugLog.Write($"Detail: 游戏提前退出 code={ex.ExitCode} name={Instance.Name}");
-            StatusText = "";
-            ErrorRaised?.Invoke(ex.ToUserMessage());
-        }
-        catch (GameWindowTimeoutException ex)
-        {
-            Helpers.DebugLog.Write($"Detail: 等窗口超时 name={Instance.Name}");
-            StatusText = "";
-            ErrorRaised?.Invoke(ex.ToUserMessage());
-        }
-        catch (Exception ex)
-        {
-            Helpers.DebugLog.Write(
-                $"Detail: 启动失败 {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
-            StatusText = "";
-            ErrorRaised?.Invoke("启动失败: " + ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    public event Action<string>? ErrorRaised;
+    public event Action<string>? InfoRaised;
 
-    // ---------- 目录 ----------
+    /// <summary>实例已被删除：View 应退回列表页。</summary>
+    public event Action? Deleted;
 
-    [RelayCommand]
-    private void OpenDir(string? kind)
-    {
-        var sub = kind switch
-        {
-            "mods" => "mods",
-            "logs" => "logs",
-            "config" => "config",
-            "resourcepacks" => "resourcepacks",
-            "shaderpacks" => "shaderpacks",
-            "screenshots" => "screenshots",
-            "crash" => "crash-reports",
-            "saves" => "saves",
-            _ => "",
-        };
-        var dir = string.IsNullOrEmpty(sub) ? GameDir : Path.Combine(GameDir, sub);
-        try
-        {
-            Directory.CreateDirectory(dir);
-            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            ErrorRaised?.Invoke("打开目录失败: " + ex.Message);
-        }
-    }
+    // ==================== 日志 ====================
 
-    // ---------- 内容管理（模组 / 资源包 / 光影）----------
-
-    partial void OnContentKindIndexChanged(int value)
-    {
-        OnPropertyChanged(nameof(ContentKind));
-        RefreshContent();
-    }
-
-    /// <summary>按当前类型重扫目录。切类型、增删改之后都要调。</summary>
-    [RelayCommand]
-    private void RefreshContent()
-    {
-        var kind = ContentKind;
-        var dir = Path.Combine(GameDir, ModScanner.SubDir(kind));
-        var keep = SelectedContent?.FilePath;
-
-        Contents.Clear();
-        foreach (var m in ModScanner.Scan(dir, kind)) Contents.Add(m);
-        SelectedContent = Contents.FirstOrDefault(m => m.FilePath == keep) ?? Contents.FirstOrDefault();
-
-        ContentTitle = kind switch
-        {
-            ContentKind.ResourcePack => "资源包",
-            ContentKind.ShaderPack => "光影",
-            _ => "模组",
-        };
-        ContentEmptyHint = kind switch
-        {
-            ContentKind.ResourcePack => "把资源包 .zip 丢进 resourcepacks 目录，或在游戏里「选项 → 资源包」打开文件夹。",
-            ContentKind.ShaderPack => "把光影包 .zip 丢进 shaderpacks 目录（游戏内需要 Iris 或 OptiFine 才能选）。",
-            _ => "把 .jar 丢进 mods 目录，重启游戏就会加载。",
-        };
-
-        var enabled = Contents.Count(m => m.Enabled);
-        ContentCountText = Contents.Count == 0
-            ? $"还没有{ContentTitle}"
-            : $"共 {Contents.Count} 个，启用 {enabled} 个";
-
-        OnPropertyChanged(nameof(HasContent));
-        OnPropertyChanged(nameof(HasNoContent));
-        OnPropertyChanged(nameof(ContentDir));
-    }
-
-    /// <summary>切换启用/禁用（改扩展名，游戏自己会忽略 .disabled）。</summary>
-    [RelayCommand]
-    private void ToggleContent()
-    {
-        if (SelectedContent is not { } entry) return;
-        try
-        {
-            var wasEnabled = entry.Enabled;
-            var target = ModScanner.SetEnabled(entry, !wasEnabled);
-            RefreshContent();
-            StatusText = (wasEnabled ? "已禁用 " : "已启用 ") + Path.GetFileName(target);
-        }
-        catch (Exception ex)
-        {
-            ErrorRaised?.Invoke("切换失败: " + ex.Message);
-        }
-    }
-
-    [RelayCommand]
-    private void DeleteContent()
-    {
-        if (SelectedContent is not { } entry) return;
-        try
-        {
-            File.Delete(entry.FilePath);
-            RefreshContent();
-            StatusText = "已删除 " + entry.FileName;
-        }
-        catch (Exception ex)
-        {
-            ErrorRaised?.Invoke("删除失败: " + ex.Message);
-        }
-    }
-
-    /// <summary>打开当前类型的目录（不存在就先建，玩家丢文件不用自己找路径）。</summary>
-    [RelayCommand]
-    private void OpenContentDir()
-    {
-        try
-        {
-            Directory.CreateDirectory(ContentDir);
-            Process.Start(new ProcessStartInfo(ContentDir) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            ErrorRaised?.Invoke("打开目录失败: " + ex.Message);
-        }
-    }
-
-    // ---------- 图标 ----------
-
-    /// <summary>把图标选择落盘（null = 恢复默认）。路径由 View 侧的换图标对话框给。</summary>
-    public void ApplyIcon(string? savedPath)
-    {
-        try
-        {
-            Instance.IconPath = savedPath;
-
-            // 只改这一条，别拿内存整表回写（instances.json 的老教训）
-            var all = InstanceStore.Load(_services.BaseDir);
-            var idx = all.FindIndex(i => i.Name == Instance.Name);
-            if (idx >= 0) all[idx] = Instance;
-            InstanceStore.Save(_services.BaseDir, all);
-
-            IconSource = savedPath != null && File.Exists(savedPath)
-                ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(savedPath))
-                : Helpers.AssetImages.LoaderDefault(Instance.Loader);
-            OnPropertyChanged(nameof(HasCustomIcon));
-            StatusText = savedPath == null ? "已恢复默认图标" : "图标已更换";
-        }
-        catch (Exception ex)
-        {
-            ErrorRaised?.Invoke("换图标失败: " + ex.Message);
-        }
-    }
-
-    // ---------- 日志 ----------
+    [ObservableProperty] private string _logText = "";
+    [ObservableProperty] private string _logSourceText = "";
 
     /// <summary>把绝对路径折成「相对游戏根」的显示串（在根外面的就原样给出全路径）。</summary>
     private string RelativeToBase(string fullPath)
@@ -486,10 +571,271 @@ public partial class InstanceDetailViewModel : ObservableObject
         }
     }
 
-    // ---------- 删除 ----------
+    // ==================== 落盘 ====================
 
-    /// <summary>删除实例。keepSaves = 保留 games 目录（存档 / 模组 / 配置都不动，只从列表摘掉）。</summary>
-    public void DeleteInstance(bool keepSaves)
+    /// <summary>把界面上能改的设置写回实例并落盘（离开页面、启动前都会调）。</summary>
+    [RelayCommand]
+    private void Save()
+    {
+        // 已经被删除的实例不许再落盘。
+        // ⚠️ 删除后页面会 GoBack → Unloaded → SaveCommand，旧实现的 `else all.Add(Instance)`
+        // 会把刚删掉的实例原样加回去：用户看到「提示已删除」但条目还在、怎么删都删不掉（2026-10-25 修）。
+        if (_deleted)
+        {
+            Helpers.DebugLog.Write($"InstanceDetail.Save: 实例已删除，跳过落盘 name={Instance.Name}");
+            return;
+        }
+
+        Instance.MemoryMb = (int)Math.Round(MemoryMb);
+        Instance.ExtraJvmArgs = string.IsNullOrWhiteSpace(ExtraJvmArgs) ? null : ExtraJvmArgs.Trim();
+        Instance.WindowWidth = (int)Math.Round(WindowWidth);
+        Instance.WindowHeight = (int)Math.Round(WindowHeight);
+        Instance.JavaPath = AutoJava ? null : SelectedJava?.JavaPath;
+        SaveToDisk(quiet: false);
+        StatusText = "设置已保存";
+    }
+
+    /// <summary>
+    /// 只写这一条，别拿内存整表回写（instances.json 的老教训）。
+    /// <para>⚠️ 启动次数 / 最后游玩时间是启动链路（<see cref="LaunchHelper"/>）在盘上改的，
+    /// 页面里这份快照是旧的——写回前先把盘上的值读回来，否则「启动一次又被改回 0 次」。</para>
+    /// </summary>
+    private void SaveToDisk(bool quiet = true)
+    {
+        if (_deleted) return;
+        var all = InstanceStore.Load(_services.BaseDir);
+        var idx = all.FindIndex(i => i.Id == Instance.Id);
+        if (idx < 0)
+        {
+            Helpers.DebugLog.Write($"InstanceDetail.Save: 列表中已无 {Instance.Name}，放弃写回");
+            return;
+        }
+        Instance.LaunchCount = all[idx].LaunchCount;
+        Instance.LastPlayed = all[idx].LastPlayed;
+        all[idx] = Instance;
+        InstanceStore.Save(_services.BaseDir, all);
+        if (!quiet) OnPropertyChanged(nameof(Name));
+    }
+
+    /// <summary>启动次数 / 最后游玩时间变了以后，让概览页上的数字跟着变。</summary>
+    private void ReloadStats()
+    {
+        var disk = InstanceStore.Load(_services.BaseDir).FirstOrDefault(i => i.Id == Instance.Id);
+        if (disk == null) return;
+        Instance.LaunchCount = disk.LaunchCount;
+        Instance.LastPlayed = disk.LastPlayed;
+        OnPropertyChanged(nameof(LaunchCountText));
+        OnPropertyChanged(nameof(LastPlayedText));
+    }
+
+    // ==================== 启动 / 高级管理 ====================
+
+    [RelayCommand]
+    private async Task LaunchAsync()
+    {
+        if (IsBusy) return;
+        Save(); // 先落盘，启动读的是文件里的配置
+        IsBusy = true;
+        StatusText = "正在启动…";
+        try
+        {
+            await App.LaunchVM.RunAsync(_services, Instance);
+            StatusText = "游戏已启动";
+            InfoRaised?.Invoke($"游戏进程已拉起，存档目录：{GameDir}");
+            ReloadStats();
+            RefreshLog();
+        }
+        catch (JavaNotInstalledException ex)
+        {
+            Helpers.DebugLog.Write($"Detail: 启动缺 Java {ex.RequiredMajor} name={Instance.Name}");
+            StatusText = "";
+            ErrorRaised?.Invoke(
+                $"没找到能跑这个版本的 Java（需要 Java {ex.RequiredMajor}）。\n可以去「Java 管理」添加，或在本页指定一份。");
+        }
+        catch (GameExitedException ex)
+        {
+            Helpers.DebugLog.Write($"Detail: 游戏提前退出 code={ex.ExitCode} name={Instance.Name}");
+            StatusText = "";
+            ErrorRaised?.Invoke(ex.ToUserMessage());
+        }
+        catch (GameWindowTimeoutException ex)
+        {
+            Helpers.DebugLog.Write($"Detail: 等窗口超时 name={Instance.Name}");
+            StatusText = "";
+            ErrorRaised?.Invoke(ex.ToUserMessage());
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(
+                $"Detail: 启动失败 {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
+            StatusText = "";
+            ErrorRaised?.Invoke("启动失败: " + ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>补全文件：按版本 JSON 把 libraries / assets / client.jar 缺的补上。</summary>
+    [RelayCommand]
+    private async Task RepairFilesAsync()
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        StatusText = "正在检查并补全文件…";
+        try
+        {
+            var progress = new Progress<LaunchProgressInfo>(p =>
+                StatusText = $"补全文件：{p.Detail}");
+            var (done, total) = await LaunchHelper.RepairFilesAsync(_services, Instance, progress);
+            StatusText = total <= 0
+                ? "补全文件完成：没有需要下载的东西"
+                : $"补全文件完成：{done}/{total} 个文件已就绪";
+            InfoRaised?.Invoke("文件已补全。如果启动还是报错，看看「日志」卡片里的末尾几十行。");
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "InstanceDetailViewModel.RepairFiles");
+            StatusText = "";
+            ErrorRaised?.Invoke("补全文件失败: " + ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// 测试游戏：把账号、文件、启动参数全走一遍，但<b>不真的起进程</b>。
+    /// 用来在「点启动前」确认参数能组装出来（缺 Java / 缺库 / 参数撞车都会在这里暴露）。
+    /// </summary>
+    [RelayCommand]
+    private async Task TestLaunchAsync()
+    {
+        if (IsBusy) return;
+        Save();
+        IsBusy = true;
+        StatusText = "正在组装启动参数…";
+        try
+        {
+            var result = await LaunchHelper.PlanAsync(_services, Instance);
+            StatusText = "测试通过：参数组装正常，没有真的启动游戏";
+            InfoRaised?.Invoke(
+                "测试通过，启动参数能正常组装出来。\n\n" +
+                $"Java：{result.JavaPath}\n" +
+                $"游戏目录：{result.GameDir}\n" +
+                $"参数个数：{result.Command.Count - 1}\n\n" +
+                "这一步不会真的开游戏，想玩就点右上角「启动游戏」。");
+        }
+        catch (JavaNotInstalledException ex)
+        {
+            StatusText = "";
+            ErrorRaised?.Invoke($"测试没通过：找不到能跑这个版本的 Java（需要 Java {ex.RequiredMajor}）。");
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "InstanceDetailViewModel.TestLaunch");
+            StatusText = "";
+            ErrorRaised?.Invoke("测试没通过: " + ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>导出启动脚本（.bat）。保存路径由 View 的文件选择器给。</summary>
+    public async Task ExportScriptAsync(string savePath)
+    {
+        try
+        {
+            StatusText = "正在生成启动脚本…";
+            var result = await LaunchHelper.PlanAsync(_services, Instance, savePath);
+            StatusText = "启动脚本已导出";
+            InfoRaised?.Invoke(
+                $"已导出到：\n{savePath}\n\n" +
+                $"Java：{result.JavaPath}\n" +
+                "双击这个 .bat 就能直接开游戏（参数和启动器里完全一致）。\n\n" +
+                "⚠️ 换了 Java 或改了内存设置之后要重新导出。");
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "InstanceDetailViewModel.ExportScript");
+            StatusText = "";
+            ErrorRaised?.Invoke("导出启动脚本失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>重置设置：内存 / 窗口 / 额外参数 / Java 全部回到默认值。</summary>
+    public void ResetSettings()
+    {
+        MemoryMb = 2048;
+        WindowWidth = 854;
+        WindowHeight = 480;
+        ExtraJvmArgs = "";
+        AutoJava = true;
+        SelectedJava = Javas.FirstOrDefault();
+        Save();
+        StatusText = "设置已重置为默认";
+    }
+
+    // ==================== 目录 ====================
+
+    [RelayCommand]
+    private void OpenDir(string? kind)
+    {
+        var sub = kind switch
+        {
+            "mods" => "mods",
+            "logs" => "logs",
+            "config" => "config",
+            "resourcepacks" => "resourcepacks",
+            "shaderpacks" => "shaderpacks",
+            "screenshots" => "screenshots",
+            "schematics" => "schematics",
+            "crash" => "crash-reports",
+            "saves" => "saves",
+            _ => "",
+        };
+        var dir = string.IsNullOrEmpty(sub) ? GameDir : Path.Combine(GameDir, sub);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("打开目录失败: " + ex.Message);
+        }
+    }
+
+    // ==================== 图标 ====================
+
+    /// <summary>把图标选择落盘（null = 恢复默认）。路径由 View 侧的换图标对话框给。</summary>
+    public void ApplyIcon(string? savedPath)
+    {
+        try
+        {
+            Instance.IconPath = savedPath;
+            SaveToDisk();
+
+            IconSource = savedPath != null && File.Exists(savedPath)
+                ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(savedPath))
+                : Helpers.AssetImages.LoaderDefault(Instance.Loader);
+            OnPropertyChanged(nameof(HasCustomIcon));
+            StatusText = savedPath == null ? "已恢复默认图标" : "图标已更换";
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("换图标失败: " + ex.Message);
+        }
+    }
+
+    // ==================== 删除实例 ====================
+
+    /// <summary>删除实例。keepDir = 保留目录（存档 / 模组 / 配置都不动，只从列表摘掉）。</summary>
+    public void DeleteInstance(bool keepDir)
     {
         var all = InstanceStore.Load(_services.BaseDir);
         var removed = all.RemoveAll(i => i.Name == Instance.Name || i.Id == Instance.Id);
@@ -500,7 +846,7 @@ public partial class InstanceDetailViewModel : ObservableObject
 
         // 回读校验，避免「提示已删除但条目还在」
         var still = InstanceStore.Load(_services.BaseDir).Any(i => i.Name == Instance.Name);
-        Helpers.DebugLog.Write($"DeleteInstance: name={Instance.Name} removed={removed} still={still} keepSaves={keepSaves}");
+        Helpers.DebugLog.Write($"DeleteInstance: name={Instance.Name} removed={removed} still={still} keepDir={keepDir}");
         if (still)
         {
             _deleted = false;
@@ -508,18 +854,13 @@ public partial class InstanceDetailViewModel : ObservableObject
             return;
         }
 
-        if (!keepSaves)
+        if (!keepDir)
         {
             // ⚠️ 不能无脑删：导入的实例 GameDir 可能是整个 .minecraft（非版本隔离）
             // 或 versions/<id>（版本隔离）——这两处都不是本实例独占，删掉会连带
             // 别的实例、存档甚至整个游戏根一起没。只有真正专属的目录才删。
             var target = Path.GetFullPath(GameDir).TrimEnd(Path.DirectorySeparatorChar);
-            var baseDir = Path.GetFullPath(_services.BaseDir).TrimEnd(Path.DirectorySeparatorChar);
-            var versionsRoot = Path.Combine(baseDir, "versions") + Path.DirectorySeparatorChar;
-            var shared = string.Equals(target, baseDir, StringComparison.OrdinalIgnoreCase)
-                         || target.StartsWith(versionsRoot, StringComparison.OrdinalIgnoreCase);
-
-            if (shared)
+            if (GameDirIsShared)
             {
                 Helpers.DebugLog.Write($"DeleteInstance: 跳过删除共享目录 {target}");
                 InfoRaised?.Invoke(
@@ -528,8 +869,9 @@ public partial class InstanceDetailViewModel : ObservableObject
             }
             else
             {
-                try { Directory.Delete(target, true); }
-                catch (Exception ex) { ErrorRaised?.Invoke("实例已移除，但存档目录删除失败: " + ex.Message); }
+                // 整目录删除也走回收站——万一删错了还能捞回来
+                if (!FileOps.DeleteToRecycleBin(target))
+                    ErrorRaised?.Invoke("实例已移除，但游戏目录移到回收站失败（可能文件被占用）。");
             }
         }
         Deleted?.Invoke();

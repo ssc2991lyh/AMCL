@@ -66,14 +66,19 @@ public static class LaunchHelper
                     instance.WindowWidth, instance.WindowHeight, instance.GameDir)
                 .ConfigureAwait(false);
             Helpers.DebugLog.Write(
-                $"Launch: 进程已拉起 pid={result.Process.Id} gameDir={result.GameDir} log={result.LogFile}");
+                $"Launch: 进程已拉起 pid={result.Process!.Id} gameDir={result.GameDir} log={result.LogFile}");
 
             // 5. 等游戏窗口真出现（PCL 同款判定）：进程提前退出 → 抛 GameExitedException，
             //    由页面弹「游戏启动后退出」并把 run.log 末尾贴出来；这期间遮罩停在最后一步。
             progress?.Report(new(LaunchStage.Window, "等待游戏窗口出现…", null));
-            await GameLauncher.WaitForWindowAsync(result.Process, result.LogFile, progress)
+            await GameLauncher.WaitForWindowAsync(result.Process!, result.LogFile, progress)
                 .ConfigureAwait(false);
             progress?.Report(new(LaunchStage.Window, "游戏窗口已出现", 1));
+
+            // 6. 记账：最后游玩时间 + 启动次数（概览页「启动次数」用的就是它）。
+            //    放在这里而不是各个页面，是为了让主页 / 实例列表 / 详情页三条启动入口
+            //    都走同一处，不会有的算有的不算。
+            InstanceStore.TouchLaunch(services.BaseDir, instance.Id, instance.Name, DateTime.Now);
             return result;
         }
         catch (Exception ex)
@@ -85,5 +90,66 @@ public static class LaunchHelper
                     $"Launch: 内层 {ex.InnerException.GetType().Name}: {ex.InnerException.Message}");
             throw;
         }
+    }
+
+    /// <summary>
+    /// 补全文件（详情页「高级管理 → 补全文件」）：把版本 JSON 声明的东西全过一遍，
+    /// 已存在且大小对的直接跳过，缺啥下啥。返回 (已完成, 总数)。
+    /// </summary>
+    public static async Task<(int Done, int Total)> RepairFilesAsync(CoreServices services,
+        GameInstance instance, IProgress<LaunchProgressInfo>? progress = null)
+    {
+        var detail = await Task.Run(() =>
+            services.Versions.LoadLocalVersionDetail(instance.VersionId)
+            ?? services.Versions.FetchVersionDetail(instance.VersionId)).ConfigureAwait(false);
+
+        var done = 0;
+        var total = 0;
+        void OnFile(int d, int t, string current)
+        {
+            done = d;
+            total = t;
+            progress?.Report(new(LaunchStage.Files, current, t <= 0 ? 1 : (double)d / t));
+        }
+
+        services.Downloads.Progress += OnFile;
+        try
+        {
+            await services.Downloads.DownloadVersionAsync(instance.VersionId, detail)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            services.Downloads.Progress -= OnFile;
+        }
+        Helpers.DebugLog.Write($"Repair: 补全文件完成 name={instance.Name} {done}/{total}");
+        return (done, total);
+    }
+
+    /// <summary>
+    /// 只组装启动参数、**不起进程**（「测试游戏」和「导出启动脚本」共用）。
+    /// <para>导出的 .bat 和真启动走的是同一条组装代码，所以脚本行为不会和启动器不一致。</para>
+    /// </summary>
+    public static async Task<LaunchResult> PlanAsync(CoreServices services, GameInstance instance,
+        string? exportScriptPath = null, IProgress<LaunchProgressInfo>? progress = null)
+    {
+        var account = services.Auth.Current
+                      ?? throw new IOException("请先登录（离线账号也行）再导出启动脚本。");
+
+        progress?.Report(new(LaunchStage.Files, "检查版本文件", null));
+        var detail = await Task.Run(() =>
+            services.Versions.LoadLocalVersionDetail(instance.VersionId)
+            ?? services.Versions.FetchVersionDetail(instance.VersionId)).ConfigureAwait(false);
+
+        progress?.Report(new(LaunchStage.Spawn, "组装启动参数", null));
+        var result = await services.Launcher.LaunchAsync(
+            instance.VersionId, detail, instance.Name, instance.MemoryMb,
+            instance.JavaPath, instance.ExtraJvmArgs,
+            instance.WindowWidth, instance.WindowHeight, instance.GameDir,
+            exportScriptPath, dryRun: true).ConfigureAwait(false);
+        progress?.Report(new(LaunchStage.Spawn, "参数组装完成", 1));
+        Helpers.DebugLog.Write(
+            $"Plan: 组装完成 name={instance.Name} user={account.Name} args={result.Command.Count - 1}");
+        return result;
     }
 }

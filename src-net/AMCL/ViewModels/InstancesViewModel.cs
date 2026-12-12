@@ -98,11 +98,12 @@ public partial class InstancesViewModel : ObservableObject
         if (RepairLoaderInfo()) dirty = true;
         if (dirty) SaveInstances();
         JavaInstances.Clear();
-        // 最近玩过的置顶（PCL/HSL 同款心智模型）；没玩过的按创建顺序垫底
+        // 收藏的置顶 → 最近玩过的 → 没玩过的按创建顺序垫底（PCL/HSL 同款心智模型）
         foreach (var (inst, _) in _allInstances
             .Select((v, i) => (v, i))
             .Where(x => x.v.Kind == InstanceKind.Java)
-            .OrderByDescending(x => x.v.LastPlayed)
+            .OrderByDescending(x => x.v.IsFavorite)
+            .ThenByDescending(x => x.v.LastPlayed)
             .ThenBy(x => x.i))
         {
             JavaInstances.Add(new InstanceItemViewModel(inst));

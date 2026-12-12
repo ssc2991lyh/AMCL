@@ -71,6 +71,15 @@ public sealed class GameInstance
 
     /// <summary>Bedrock 实例占位字段：官方副本可执行文件路径（后期使用）。</summary>
     public string? BedrockExePath { get; set; }
+
+    /// <summary>实例描述（概览页「个性化」里可编辑，纯展示用）。</summary>
+    public string? Description { get; set; }
+
+    /// <summary>是否收藏（列表里置顶显示）。</summary>
+    public bool IsFavorite { get; set; }
+
+    /// <summary>累计启动次数（概览页「启动次数」，每次成功拉起游戏 +1）。</summary>
+    public int LaunchCount { get; set; }
 }
 
 /// <summary>实例列表持久化（&lt;baseDir&gt;/instances.json）。</summary>
@@ -120,6 +129,22 @@ public static class InstanceStore
                      ?? list.FirstOrDefault(i => !string.IsNullOrEmpty(name) && i.Name == name);
         if (target == null) return; // 已经不在盘上（比如刚被删）→ 什么都没发生，别写回
         target.LastPlayed = when;
+        Save(baseDir, list);
+    }
+
+    /// <summary>
+    /// 记一次成功启动：最后游玩时间 + 启动次数 +1。
+    /// <para>⚠️ 和 <see cref="TouchLastPlayed"/> 一样必须「读盘 → 改这一条 → 写回」，
+    /// 不能拿页面里那份内存快照整表覆盖（会把别处删掉的实例复活）。</para>
+    /// </summary>
+    public static void TouchLaunch(string baseDir, string? id, string? name, DateTime when)
+    {
+        var list = Load(baseDir);
+        var target = list.FirstOrDefault(i => !string.IsNullOrEmpty(id) && i.Id == id)
+                     ?? list.FirstOrDefault(i => !string.IsNullOrEmpty(name) && i.Name == name);
+        if (target == null) return;
+        target.LastPlayed = when;
+        target.LaunchCount++;
         Save(baseDir, list);
     }
 }

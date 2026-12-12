@@ -53,6 +53,9 @@ public partial class InstanceItemViewModel : ObservableObject
 
     public string Name => Model.Name;
 
+    /// <summary>收藏过的实例在卡片标题旁挂一颗星（详情页「个性化 → 收藏」开关它）。</summary>
+    public bool IsFavorite => Model.IsFavorite;
+
     public string VersionId => Model.VersionId;
 
     public string MemoryText => $"{Model.MemoryMb} MB";

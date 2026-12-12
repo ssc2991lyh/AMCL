@@ -102,10 +102,15 @@ public sealed partial class MainWindow : Window
             ContentFrame.Loaded += (_, _) =>
             {
                 Helpers.DebugLog.Write($"启动参数指定页面: {tag}");
-                // detail:<实例名> 是二级页（实例详情），不在导航栏里，单独走一条
+                // detail:<实例名> 是二级页（实例详情），不在导航栏里，单独走一条。
+                // 还支持 detail:<实例名>:<内容区>（mods / saves / screenshots …），
+                // 直接落到左侧二级导航的对应页——自检截图要用（GUI 里点不了）。
                 if (tag.StartsWith("detail:", StringComparison.OrdinalIgnoreCase))
                 {
-                    InstanceDetailPage.PendingInstanceName = tag["detail:".Length..];
+                    var rest = tag["detail:".Length..];
+                    var parts = rest.Split(':', 2); // 实例名不可能含 ':'（Windows 目录名限制）
+                    InstanceDetailPage.PendingInstanceName = parts[0];
+                    InstanceDetailPage.PendingSectionSlug = parts.Length > 1 ? parts[1] : null;
                     ContentFrame.Navigate(typeof(InstanceDetailPage));
                     return;
                 }

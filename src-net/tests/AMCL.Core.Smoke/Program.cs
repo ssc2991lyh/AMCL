@@ -840,6 +840,114 @@ Check("排序项含默认 relevance",
     ModrinthClient.SortOrders.Any(s => s.Id == "relevance" && s.Label == "相关度"));
 Check("加载器首项是「不限」", ModrinthClient.Loaders[0].Id == "");
 
+Console.WriteLine("== 20. 内容管理（七类共用一套扫描） ==");
+Check("七类都有元信息",
+    ContentAreas.All.Length == 7
+    && ContentAreas.All.All(a => !string.IsNullOrEmpty(ContentAreas.Get(a).Title)));
+Check("目录映射：模组/资源包/光影/存档/截图/投影",
+    ContentAreas.Get(ContentArea.Mod).SubDir == "mods"
+    && ContentAreas.Get(ContentArea.ResourcePack).SubDir == "resourcepacks"
+    && ContentAreas.Get(ContentArea.ShaderPack).SubDir == "shaderpacks"
+    && ContentAreas.Get(ContentArea.Save).SubDir == "saves"
+    && ContentAreas.Get(ContentArea.Screenshot).SubDir == "screenshots"
+    && ContentAreas.Get(ContentArea.Schematic).SubDir == "schematics");
+Check("服务器没有独立目录（就是游戏根）", ContentAreas.Get(ContentArea.Server).SubDir == "");
+Check("只有模组/资源包/光影能启用禁用",
+    ContentAreas.All.Count(a => ContentAreas.Get(a).CanToggle) == 3
+    && ContentAreas.Get(ContentArea.Mod).CanToggle
+    && !ContentAreas.Get(ContentArea.Save).CanToggle);
+Check("slug 往返一致",
+    ContentAreas.All.All(a => ContentAreas.Parse(ContentAreas.Slug(a)) == a)
+    && ContentAreas.Parse("shaders") == ContentArea.ShaderPack
+    && ContentAreas.Parse(null) == ContentArea.Mod);
+
+var smokeRoot = Path.Combine(Path.GetTempPath(), "amcl-smoke-" + Guid.NewGuid().ToString("N")[..8]);
+try
+{
+    Directory.CreateDirectory(Path.Combine(smokeRoot, "mods"));
+    Directory.CreateDirectory(Path.Combine(smokeRoot, "screenshots"));
+    Directory.CreateDirectory(Path.Combine(smokeRoot, "saves", "world-1"));
+
+    // 模组：不是合法 zip → 名字退回文件名，仍然要列出来（玩家丢个坏包也得看得见）
+    File.WriteAllText(Path.Combine(smokeRoot, "mods", "broken.jar"), "not a zip");
+    File.WriteAllText(Path.Combine(smokeRoot, "mods", "off.jar.disabled"), "disabled");
+    File.WriteAllText(Path.Combine(smokeRoot, "mods", "readme.txt"), "杂物不该进列表");
+
+    var mods = ContentScanner.Scan(smokeRoot, ContentArea.Mod);
+    Check("模组：只认 .jar（.txt 杂物被过滤）", mods.Count == 2, "count=" + mods.Count);
+    Check("模组：.disabled 认成已禁用",
+        mods.FirstOrDefault(m => m.Name == "off.jar.disabled") is { Enabled: false, IsDisabled: true });
+    Check("模组：坏包用文件名当标题",
+        mods.FirstOrDefault(m => m.Name == "broken.jar")?.DisplayTitle == "broken.jar");
+
+    // 截图：一个 png，缩略图路径就是它自己
+    File.WriteAllBytes(Path.Combine(smokeRoot, "screenshots", "2026-12-12_20.13.44.png"), new byte[] { 1, 2, 3 });
+    var shots = ContentScanner.Scan(smokeRoot, ContentArea.Screenshot);
+    Check("截图：能列出且带缩略图",
+        shots.Count == 1 && shots[0].HasIcon && shots[0].IconFile!.EndsWith(".png"));
+    Check("截图：扩展名过滤掉别的",
+        ContentScanner.Scan(smokeRoot, ContentArea.Schematic).Count == 0);
+
+    // 存档：没有 level.dat 就退回文件夹名
+    var saves = ContentScanner.Scan(smokeRoot, ContentArea.Save);
+    Check("存档：没有 level.dat 时用文件夹名", saves.Count == 1 && saves[0].Title == "world-1");
+    Check("存档：标记成文件夹条目", saves.Count == 1 && saves[0].IsFolder);
+
+    // servers.dat：手工拼一份最小 NBT（根 Compound → servers 列表 → 一个服务器）
+    static byte[] NbtServersDat()
+    {
+        using var ms = new MemoryStream();
+        using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+        using (var w = new BinaryWriter(gz, Encoding.UTF8, leaveOpen: true))
+        {
+            static void Str(BinaryWriter w, string s)
+            {
+                var b = Encoding.UTF8.GetBytes(s);
+                w.Write((ushort)b.Length);
+                w.Write(b);
+            }
+            static void Key(BinaryWriter w, byte type, string name)
+            {
+                w.Write(type);
+                var b = Encoding.UTF8.GetBytes(name);
+                w.Write((ushort)b.Length);
+                w.Write(b);
+            }
+            w.Write((byte)10); Str(w, "");            // 根 Compound
+            Key(w, 9, "servers");                     // List<Compound>
+            w.Write((byte)10);                        // 元素类型
+            w.Write(1);                               // 元素个数
+            Key(w, 8, "name"); Str(w, "零柒之界");
+            Key(w, 8, "ip"); Str(w, "frp-ten.com:55849");
+            w.Write((byte)0);                         // 元素 Compound 结束
+            w.Write((byte)0);                         // 根 Compound 结束
+        }
+        return ms.ToArray();
+    }
+
+    File.WriteAllBytes(Path.Combine(smokeRoot, "servers.dat"), NbtServersDat());
+    var servers = ContentScanner.Scan(smokeRoot, ContentArea.Server);
+    Check("服务器：从 servers.dat 读出一条", servers.Count == 1, "count=" + servers.Count);
+    Check("服务器：名字和地址都对",
+        servers.Count == 1 && servers[0].Title == "零柒之界"
+        && servers[0].Subtitle == "frp-ten.com:55849");
+
+    Check("Nbt：不是 NBT 的文件返回 null",
+        Nbt.TryReadFile(Path.Combine(smokeRoot, "mods", "broken.jar")) == null);
+    Check("Nbt：level.dat 不存在也是 null",
+        Nbt.ReadLevelName(Path.Combine(smokeRoot, "saves", "world-1", "level.dat")) == null);
+
+    // 启用/禁用：改的是文件名
+    var offItem = ContentScanner.Scan(smokeRoot, ContentArea.Mod).First(m => !m.Enabled);
+    var newPath = ContentScanner.SetEnabled(offItem, true);
+    Check("启用：去掉 .disabled 后缀",
+        newPath.EndsWith("off.jar", StringComparison.Ordinal) && File.Exists(newPath));
+}
+finally
+{
+    try { Directory.Delete(smokeRoot, true); } catch { /* 临时目录删不掉不影响结论 */ }
+}
+
 Console.WriteLine();
 Console.WriteLine(failed == 0 && skipped == 0
     ? "ALL SMOKE OK"

@@ -1,0 +1,223 @@
+namespace AMCL.Core;
+
+/// <summary>
+/// 实例里一条可见内容（模组 / 资源包 / 光影 / 存档 / 截图 / 投影 / 服务器）的统一形态。
+/// <para>7 类内容长得不一样（有的是文件、有的是文件夹、服务器还只是 servers.dat 里的一行），
+/// 但列表页要的东西是同一套：标题、副标题、是否禁用、能不能删，所以统一成这个类型，
+/// 页面只写一份模板。</para>
+/// </summary>
+public sealed class ContentItem
+{
+    /// <summary>文件或文件夹的绝对路径（服务器是 servers.dat 的路径）。</summary>
+    public required string Path { get; init; }
+
+    /// <summary>磁盘上的名字（文件名 / 文件夹名 / 服务器名）。</summary>
+    public required string Name { get; init; }
+
+    /// <summary>显示标题（存档取 level.dat 里的世界名、模组取元数据里的名字）。</summary>
+    public string Title { get; set; } = "";
+
+    public string Subtitle { get; set; } = "";
+
+    /// <summary>false = 名字带 <c>.disabled</c> 后缀（只有模组/资源包/光影会有）。</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>条目本身是个文件夹（存档）。</summary>
+    public bool IsFolder { get; init; }
+
+    public long SizeBytes { get; set; }
+
+    public DateTime Modified { get; set; }
+
+    /// <summary>可选的缩略图文件（截图的图片本身 / 存档目录里的 icon.png）。</summary>
+    public string? IconFile { get; set; }
+
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? Name : Title;
+
+    /// <summary>x:Bind 直接绑它给「已禁用」角标用（Enabled 取反）。</summary>
+    public bool IsDisabled => !Enabled;
+
+    public bool HasIcon => !string.IsNullOrEmpty(IconFile) && File.Exists(IconFile);
+
+    /// <summary>「1.2 MB · 2026-12-12 20:13」这种副标题片段。</summary>
+    public static string Describe(long bytes, DateTime modified)
+    {
+        var parts = new List<string>();
+        if (bytes > 0) parts.Add(FormatSize(bytes));
+        if (modified != default) parts.Add(modified.ToString("yyyy-MM-dd HH:mm"));
+        return string.Join(" · ", parts);
+    }
+
+    public static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024 / 1024:0.##} GB",
+        >= 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.#} MB",
+        >= 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => bytes + " B",
+    };
+}
+
+/// <summary>
+/// 按 <see cref="ContentArea"/> 扫实例目录，产出统一的 <see cref="ContentItem"/> 列表。
+/// <para>模组/资源包/光影直接复用 <see cref="ModScanner"/>（读 jar 元数据那套已经调好了）；
+/// 存档读 <c>level.dat</c> 拿真世界名；服务器解析 <c>servers.dat</c>（只读，不改写）。</para>
+/// </summary>
+public static class ContentScanner
+{
+    /// <summary>这一类内容所在的目录（服务器没有独立目录，就是游戏根）。</summary>
+    public static string Dir(string gameDir, ContentArea area)
+    {
+        var info = ContentAreas.Get(area);
+        return string.IsNullOrEmpty(info.SubDir) ? gameDir : System.IO.Path.Combine(gameDir, info.SubDir);
+    }
+
+    public static List<ContentItem> Scan(string gameDir, ContentArea area)
+    {
+        if (area == ContentArea.Server) return ScanServers(gameDir);
+
+        var info = ContentAreas.Get(area);
+        var dir = Dir(gameDir, area);
+        var list = new List<ContentItem>();
+        if (!Directory.Exists(dir)) return list;
+
+        // 1. 模组 / 资源包 / 光影：交给 ModScanner（能读 fabric.mod.json / mods.toml / pack.mcmeta）
+        if (area is ContentArea.Mod or ContentArea.ResourcePack or ContentArea.ShaderPack)
+        {
+            var kind = area switch
+            {
+                ContentArea.ResourcePack => ContentKind.ResourcePack,
+                ContentArea.ShaderPack => ContentKind.ShaderPack,
+                _ => ContentKind.Mod,
+            };
+            foreach (var m in ModScanner.Scan(dir, kind))
+            {
+                list.Add(new ContentItem
+                {
+                    Path = m.FilePath,
+                    Name = m.FileName,
+                    Title = m.DisplayName,
+                    // ModEntry.Subtitle 带版本+体积+文件名，直接沿用
+                    Subtitle = m.Subtitle,
+                    Enabled = m.Enabled,
+                    SizeBytes = m.SizeBytes,
+                    Modified = SafeTime(m.FilePath),
+                });
+            }
+            return list;
+        }
+
+        // 2. 存档：一个文件夹 = 一个世界，真名字在 level.dat 的 Data.LevelName
+        if (info.IsFolderItem)
+        {
+            foreach (var d in Directory.EnumerateDirectories(dir))
+            {
+                var name = System.IO.Path.GetFileName(d);
+                if (name.StartsWith('.')) continue; // .DS_Store 之类
+                var levelName = Nbt.ReadLevelName(System.IO.Path.Combine(d, "level.dat"));
+                var icon = System.IO.Path.Combine(d, "icon.png");
+                var modified = SafeTime(d);
+                list.Add(new ContentItem
+                {
+                    Path = d,
+                    Name = name,
+                    Title = string.IsNullOrWhiteSpace(levelName) ? name : levelName!,
+                    Subtitle = string.IsNullOrWhiteSpace(levelName) || levelName == name
+                        ? "修改于 " + modified.ToString("yyyy-MM-dd HH:mm")
+                        : $"{name} · 修改于 {modified:yyyy-MM-dd HH:mm}",
+                    IsFolder = true,
+                    Modified = modified,
+                    IconFile = File.Exists(icon) ? icon : null,
+                });
+            }
+            list.Sort((a, b) => b.Modified.CompareTo(a.Modified));
+            return list;
+        }
+
+        // 3. 截图 / 投影原理图：纯文件，按扩展名过滤
+        foreach (var p in Directory.EnumerateFiles(dir))
+        {
+            var fileName = System.IO.Path.GetFileName(p);
+            var enabled = !fileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+            var core = enabled ? fileName : fileName[..^".disabled".Length];
+            if (info.Extensions.Length > 0
+                && !info.Extensions.Any(e => core.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            long size = 0;
+            try { size = new FileInfo(p).Length; } catch { /* 占用/权限忽略 */ }
+            var modified = SafeTime(p);
+            list.Add(new ContentItem
+            {
+                Path = p,
+                Name = fileName,
+                Title = core,
+                Subtitle = ContentItem.Describe(size, modified),
+                Enabled = enabled,
+                SizeBytes = size,
+                Modified = modified,
+                IconFile = area == ContentArea.Screenshot ? p : null,
+            });
+        }
+        list.Sort((a, b) => b.Modified.CompareTo(a.Modified));
+        return list;
+    }
+
+    /// <summary>
+    /// 读 <c>servers.dat</c>（GZip 的 NBT，根 Compound 里的 <c>servers</c> 列表）。
+    /// <para>⚠️ 只读：本启动器不改写 servers.dat，服务器列表在页面上只做展示和「复制地址」。</para>
+    /// </summary>
+    private static List<ContentItem> ScanServers(string gameDir)
+    {
+        var list = new List<ContentItem>();
+        var dat = System.IO.Path.Combine(gameDir, "servers.dat");
+        var root = Nbt.TryReadFile(dat);
+        if (root == null) return list;
+        if (!root.TryGetValue("servers", out var node) || node is not List<object?> servers) return list;
+
+        foreach (var entry in servers)
+        {
+            if (entry is not Dictionary<string, object?> server) continue;
+            var name = server.TryGetValue("name", out var n) ? n as string : null;
+            var ip = server.TryGetValue("ip", out var i) ? i as string : null;
+            if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(ip)) continue;
+
+            var title = string.IsNullOrWhiteSpace(name) ? ip! : name!;
+            list.Add(new ContentItem
+            {
+                Path = dat,
+                Name = title,
+                Title = title,
+                Subtitle = string.IsNullOrWhiteSpace(ip) ? "(没有地址)" : ip!,
+            });
+        }
+        return list;
+    }
+
+    /// <summary>启用/禁用（改 <c>.disabled</c> 后缀），返回新路径。文件夹类内容不支持。</summary>
+    public static string SetEnabled(ContentItem item, bool enabled)
+    {
+        var path = item.Path;
+        var isDisabled = path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+        string target;
+        if (enabled && isDisabled) target = path[..^".disabled".Length];
+        else if (!enabled && !isDisabled) target = path + ".disabled";
+        else return path; // 已经是目标状态
+        File.Move(path, target);
+        return target;
+    }
+
+    private static DateTime SafeTime(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? info.LastWriteTime : Directory.GetLastWriteTime(path);
+        }
+        catch
+        {
+            return default;
+        }
+    }
+}

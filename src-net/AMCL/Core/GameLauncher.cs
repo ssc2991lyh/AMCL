@@ -9,10 +9,21 @@ namespace AMCL.Core;
 /// <summary>启动结果。</summary>
 public sealed class LaunchResult
 {
-    public required Process Process { get; init; }
+    /// <summary>
+    /// 游戏进程。<b>只有「导出启动脚本」和「测试游戏」这两条 dry-run 路径会返回 null</b>
+    /// ——它们只组装参数、不起进程，调用方拿到 null 时别去碰它。
+    /// </summary>
+    public Process? Process { get; init; }
+
     public required string LogFile { get; init; }
     public required List<string> Command { get; init; }
     public required string GameDir { get; init; }
+
+    /// <summary>这次用的是哪个 java.exe（测试游戏 / 导出脚本要显示出来）。</summary>
+    public string JavaPath { get; init; } = "";
+
+    /// <summary>dry-run：只组装了命令行，没有真的启动。</summary>
+    public bool IsDryRun => Process == null;
 }
 
 /// <summary>
@@ -116,7 +127,8 @@ public class GameLauncher
     /// <param name="windowHeight">游戏窗口高（0 = 版本默认 480）。</param>
     public async Task<LaunchResult> LaunchAsync(string versionId, JsonObject detail, string gameName,
         int memoryMb = 2048, string? javaPathOverride = null, string? extraJvmArgs = null,
-        int windowWidth = 0, int windowHeight = 0, string? gameDirOverride = null)
+        int windowWidth = 0, int windowHeight = 0, string? gameDirOverride = null,
+        string? exportScriptPath = null, bool dryRun = false)
     {
         var account = _auth.Current ?? throw new IOException("请先登录（输入离线昵称）");
 
@@ -236,6 +248,27 @@ public class GameLauncher
         AddAutoJoinServer(command, detail, Settings?.ServerAddress);
 
         var logFile = Path.Combine(_baseDir, "run.log");
+
+        // 4f. 只组装、不起进程：导出启动脚本 / 测试游戏都走这条（PCL 的 SaveBatch 同款思路）。
+        //     好处是脚本/测试用的参数和真启动**完全同一条代码路径**，不会出现
+        //     「导出的 bat 跟自己启动的行为不一样」这种鬼问题。
+        if (!string.IsNullOrWhiteSpace(exportScriptPath) || dryRun)
+        {
+            if (!string.IsNullOrWhiteSpace(exportScriptPath))
+                WriteLaunchScript(exportScriptPath!, java.JavaPath, gameDir, command);
+            Helpers.DebugLog.Write(
+                $"启动: dry-run 组装完成 java={java.JavaPath} args={command.Count - 1} " +
+                $"script={exportScriptPath ?? "(无)"}");
+            return new LaunchResult
+            {
+                Process = null,
+                LogFile = logFile,
+                Command = command,
+                GameDir = gameDir,
+                JavaPath = java.JavaPath,
+            };
+        }
+
         var psi = new ProcessStartInfo
         {
             FileName = java.JavaPath,
@@ -778,6 +811,73 @@ public class GameLauncher
     {
         var s = a.Replace('\\', '/').Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
         return "\"" + s.Replace("\"", "\\\"") + "\"";
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern int GetACP();
+
+    /// <summary>
+    /// .bat 必须用<b>系统 ANSI 代码页</b>写：cmd.exe 按当前代码页逐行解析脚本，
+    /// UTF-8 的中文路径会变成乱码（而 chcp 65001 是执行时才生效，救不了同一批行）。
+    /// </summary>
+    private static Encoding ScriptEncoding()
+    {
+        try
+        {
+            Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(GetACP());
+        }
+        catch
+        {
+            return new UTF8Encoding(false);
+        }
+    }
+
+    /// <summary>cmd 参数加引号：cmd 没有可靠的 <c>\"</c> 转义，内部引号用 <c>""</c> 兜。</summary>
+    private static string CmdQuote(string arg)
+    {
+        if (arg.Length == 0) return "\"\"";
+        if (arg.IndexOfAny(new[] { ' ', '\t', '&', '|', '<', '>', '^', '%', '"', '(', ')' }) < 0) return arg;
+        return "\"" + arg.Replace("%", "%%").Replace("\"", "\"\"") + "\"";
+    }
+
+    /// <summary>
+    /// 把组装好的命令行写成一个双击就能跑的 .bat（PCL「导出启动脚本」同款）。
+    /// <para>⚠️ 不能无脑塞一行：cmd 单行上限 8191 字符，整合包的 -cp 轻松破万。
+    /// 超长就改走 Java 9+ 的 <c>@argfile</c>——脚本里只剩 <c>java @"xxx.args"</c> 一句。</para>
+    /// </summary>
+    private static void WriteLaunchScript(string scriptPath, string javaPath, string workDir,
+        List<string> command)
+    {
+        var full = Path.GetFullPath(scriptPath);
+        var parent = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+
+        var args = command.Skip(1).ToList();
+        var oneLineLength = args.Sum(a => a.Length + 3);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("@echo off");
+        sb.AppendLine($"title Minecraft - {Path.GetFileNameWithoutExtension(full)}");
+        sb.AppendLine($"cd /d \"{workDir}\"");
+        if (oneLineLength > 4000)
+        {
+            var argsFile = Path.ChangeExtension(full, ".args");
+            File.WriteAllText(argsFile,
+                string.Join("\r\n", args.Select(QuoteArgFile)), new UTF8Encoding(false));
+            sb.AppendLine($"\"{javaPath}\" @\"{argsFile}\"");
+        }
+        else
+        {
+            sb.Append('"').Append(javaPath).Append('"');
+            foreach (var a in args) sb.Append(' ').Append(CmdQuote(a));
+            sb.AppendLine();
+        }
+        sb.AppendLine("echo.");
+        sb.AppendLine("echo 游戏已退出，按任意键关闭窗口。");
+        sb.AppendLine("pause >nul");
+        File.WriteAllText(full, sb.ToString(), ScriptEncoding());
+        Helpers.DebugLog.Write($"启动: 已导出启动脚本 {full}（{(oneLineLength > 4000 ? "argfile" : "单行")}）");
     }
 
     /// <summary>

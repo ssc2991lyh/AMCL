@@ -8,7 +8,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$root = "D:\Users\Seve Epoch\Desktop\Agent_Desktop\AMCL"
+$root = "D:\Users\SeveEpoch\Desktop\Agent_Desktop\AMCL"
+# 桌面上的绿色版 exe
+$exe = "D:\Users\SeveEpoch\Desktop\AMCL.exe"
 $outLog = Join-Path $root "shot_page_result.txt"
 
 Add-Type -AssemblyName System.Drawing
@@ -45,7 +47,7 @@ function Save-Window($hwnd, $name) {
 
 $lines = @()
 try {
-    $p = Start-Process "D:\Users\Seve Epoch\Desktop\AMCL.exe" -ArgumentList "--page=$Tag" -PassThru
+    $p = Start-Process $exe -ArgumentList "--page=$Tag" -PassThru
     Start-Sleep -Seconds $WaitSeconds
     $p.Refresh()
     $lines += "TAG=$Tag PID=$($p.Id) Exited=$($p.HasExited)"
