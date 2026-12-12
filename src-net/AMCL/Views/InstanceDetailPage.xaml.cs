@@ -60,10 +60,17 @@ public sealed partial class InstanceDetailPage : Page
             VM.SelectedJava = info;
     }
 
-    private void ModList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ContentList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ModList.SelectedItem is Core.ModEntry mod && !ReferenceEquals(VM.SelectedMod, mod))
-            VM.SelectedMod = mod;
+        if (ContentList.SelectedItem is Core.ModEntry entry && !ReferenceEquals(VM.SelectedContent, entry))
+            VM.SelectedContent = entry;
+    }
+
+    /// <summary>切换内容类型：模组 / 资源包 / 光影（SelectorBar 报的是选中项，换算成索引给 VM）。</summary>
+    private void KindBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var index = sender.Items.IndexOf(sender.SelectedItem);
+        if (index >= 0 && index != VM.ContentKindIndex) VM.ContentKindIndex = index;
     }
 
     private void OnDeleted()
@@ -92,15 +99,15 @@ public sealed partial class InstanceDetailPage : Page
         await dialog.ShowAsync();
     }
 
-    private async void DeleteMod_Click(object sender, RoutedEventArgs e)
+    private async void DeleteContent_Click(object sender, RoutedEventArgs e)
     {
-        if (VM.SelectedMod is not { } mod) return;
+        if (VM.SelectedContent is not { } entry) return;
         var dialog = new ContentDialog
         {
-            Title = "删除模组",
+            Title = $"删除{VM.ContentTitle}",
             Content = new TextBlock
             {
-                Text = $"确定删除「{mod.DisplayName}」？\n文件 {mod.FileName} 会被直接删掉，不能撤销。",
+                Text = $"确定删除「{entry.DisplayName}」？\n文件 {entry.FileName} 会被直接删掉，不能撤销。",
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = "删除",
@@ -109,7 +116,39 @@ public sealed partial class InstanceDetailPage : Page
             XamlRoot = XamlRoot,
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            VM.DeleteModCommand.Execute(null);
+            VM.DeleteContentCommand.Execute(null);
+    }
+
+    /// <summary>
+    /// 换图标：复用列表页那个选择器（预设方块 / Modrinth 在线 / 本地文件），
+    /// 选完复制进 %APPDATA%\AMCL\icons\&lt;实例Id&gt;.ext 再回写实例记录。
+    /// </summary>
+    private async void ChangeIcon_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new IconPickerDialog(VM.Name) { XamlRoot = XamlRoot };
+            await dialog.ShowAsync();
+            if (string.IsNullOrEmpty(dialog.PickedPath)) return;
+
+            var saved = Helpers.InstanceIconStore.Install(VM.Instance.Id, dialog.PickedPath);
+            if (saved == null)
+            {
+                await ShowMessage("换图标失败", "这个图片没法用（支持 png / jpg / bmp / gif）。");
+                return;
+            }
+            VM.ApplyIcon(saved);
+        }
+        catch (Exception ex)
+        {
+            await ShowMessage("换图标失败", ex.Message);
+        }
+    }
+
+    private void ResetIcon_Click(object sender, RoutedEventArgs e)
+    {
+        Helpers.InstanceIconStore.Remove(VM.Instance.Id);
+        VM.ApplyIcon(null);
     }
 
     private async void DeleteInstance_Click(object sender, RoutedEventArgs e)

@@ -182,115 +182,12 @@ public sealed partial class InstancesPage : Page
         }
     }
 
-    /// <summary>
-    /// 「更多」菜单：Flyout 在 code-behind 现造。
-    /// ⚠️ 把 MenuFlyout / MenuFlyoutItem 写进 ListView 的 DataTemplate 会让 XAML 编译器
-    /// 内部崩掉（WMC9999「无法把 System.Xaml.XamlType 转成 DirectUIXamlType」，2026-10-24 实测）。
-    /// </summary>
-    private void More_Click(object sender, RoutedEventArgs e)
+    /// <summary>「>」进单实例管理页（原「…」菜单里的功能都搬过去了）。</summary>
+    private void OpenDetail_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement button || ItemOf(sender) is not { } item) return;
-
-        var flyout = new MenuFlyout();
-
-        var openGame = new MenuFlyoutItem { Text = "打开存档目录" };
-        openGame.Click += (_, _) => VM.OpenGameDirCommand.Execute(item);
-
-        var openMods = new MenuFlyoutItem { Text = "打开模组目录", IsEnabled = item.IsModded };
-        openMods.Click += (_, _) => VM.OpenModsDirCommand.Execute(item);
-
-        var delete = new MenuFlyoutItem { Text = "删除实例…" };
-        delete.Click += async (_, _) => await ConfirmDeleteAsync(item);
-
-        var changeIcon = new MenuFlyoutItem { Text = "更换图标…" };
-        changeIcon.Click += async (_, _) => await ChangeIconAsync(item);
-
-        var resetIcon = new MenuFlyoutItem
-        {
-            Text = "恢复默认图标",
-            IsEnabled = !string.IsNullOrEmpty(item.Model.IconPath),
-        };
-        resetIcon.Click += (_, _) => ResetIcon(item);
-
-        flyout.Items.Add(openGame);
-        flyout.Items.Add(openMods);
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(changeIcon);
-        flyout.Items.Add(resetIcon);
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(delete);
-        flyout.ShowAt(button);
-    }
-
-    /// <summary>
-    /// 换实例图标：弹选择器（预设方块 / Modrinth 在线 / 本地文件）→ 复制进
-    /// %APPDATA%\AMCL\icons\&lt;实例Id&gt;.ext → 记进实例。
-    /// 复制而不是引用原路径，避免用户挪动/删掉原图后卡片变成空白。
-    /// </summary>
-    private async System.Threading.Tasks.Task ChangeIconAsync(InstanceItemViewModel item)
-    {
-        try
-        {
-            var dialog = new IconPickerDialog(item.Name) { XamlRoot = XamlRoot };
-            await dialog.ShowAsync();
-            if (string.IsNullOrEmpty(dialog.PickedPath)) return; // 取消
-
-            var saved = Helpers.InstanceIconStore.Install(item.Model.Id, dialog.PickedPath);
-            if (saved == null)
-            {
-                await ShowMessage("换图标失败", "这个图片没法用（支持 png / jpg / bmp / gif）。", "知道了");
-                return;
-            }
-
-            UpdateInstance(item, i => i.IconPath = saved);
-            VM.RefreshInstances();
-        }
-        catch (Exception ex)
-        {
-            await ShowMessage("换图标失败", ex.Message, "知道了");
-        }
-    }
-
-    private void ResetIcon(InstanceItemViewModel item)
-    {
-        Helpers.InstanceIconStore.Remove(item.Model.Id);
-        UpdateInstance(item, i => i.IconPath = null);
-        VM.RefreshInstances();
-    }
-
-    /// <summary>
-    /// 改实例记录里的单个字段：读盘 → 改 → 写盘。
-    /// ⚠️ 别拿内存里的整表回写，会把别的页面刚做的增删覆盖掉（instances.json 的老教训）。
-    /// </summary>
-    private static void UpdateInstance(InstanceItemViewModel item, Action<Core.GameInstance> change)
-    {
-        var dir = App.Services.BaseDir;
-        var all = Core.InstanceStore.Load(dir);
-        var target = all.FirstOrDefault(i => !string.IsNullOrEmpty(item.Model.Id) && i.Id == item.Model.Id)
-                     ?? all.FirstOrDefault(i => i.Name == item.Name);
-        if (target == null) return;
-        change(target);
-        Core.InstanceStore.Save(dir, all);
-    }
-
-    private async System.Threading.Tasks.Task ConfirmDeleteAsync(InstanceItemViewModel item)
-    {
-        var dialog = new ContentDialog
-        {
-            Title = "删除实例",
-            Content = new TextBlock
-            {
-                Text = $"删除实例「{item.Name}」？\n只会把它从启动器列表里去掉，游戏目录和存档原样保留。" +
-                       "\n想连存档一起删，请进实例详情页操作。",
-                TextWrapping = TextWrapping.Wrap,
-            },
-            PrimaryButtonText = "删除",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot,
-        };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            VM.DeleteCommand.Execute(item);
+        if (ItemOf(sender) is not { } item) return;
+        InstanceDetailPage.PendingInstanceName = item.Name;
+        App.MainWindow?.RootFrame.Navigate(typeof(InstanceDetailPage));
     }
 
     private async void OnJavaMissing(int requiredMajor)

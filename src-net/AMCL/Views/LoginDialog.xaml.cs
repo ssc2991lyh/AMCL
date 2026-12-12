@@ -37,12 +37,11 @@ public sealed partial class LoginDialog : ContentDialog
 
     private void Pivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        // 切页时把上一页的微软轮询停掉，别让它继续在后台转
+        if (VM.CurrentTab == LoginTab.Microsoft) VM.CancelMicrosoftLogin();
         VM.CurrentTab = (LoginTab)LoginPivot.SelectedIndex;
-        // 微软页未开放：主按钮置灰
-        if (VM.CurrentTab == LoginTab.Microsoft)
-            IsPrimaryButtonEnabled = false;
-        else if (!VM.IsBusy)
-            IsPrimaryButtonEnabled = true;
+        // 微软页要等用户点了才开始，不拦主按钮（PrimaryLoginAsync 里分发到设备码流程）
+        IsPrimaryButtonEnabled = !VM.IsBusy;
         VM.Reset();
     }
 
@@ -81,6 +80,7 @@ public sealed partial class LoginDialog : ContentDialog
 
     private void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
     {
+        VM.CancelMicrosoftLogin(); // 关窗 = 放弃这次正版登录，别留后台轮询
         VM.LoginSucceeded -= OnLoginSucceeded;
         VM.PropertyChanged -= OnVmPropertyChanged;
     }

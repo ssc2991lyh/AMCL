@@ -181,6 +181,83 @@ public class AuthManager
     }
 
     /// <summary>
+    /// 微软正版登录：同一 UUID 的账号更新令牌，否则新建并置为当前。
+    /// <para>按 UUID 而不是邮箱匹配——一个微软账号可能改过邮箱，UUID 才是角色身份。</para>
+    /// </summary>
+    public Account LoginMicrosoft(MsSession session)
+    {
+        if (string.IsNullOrWhiteSpace(session.Uuid) || string.IsNullOrWhiteSpace(session.Name))
+            throw new ArgumentException("Minecraft 档案无效");
+        var existing = _accounts.FirstOrDefault(a => a.LoginType == LoginType.Microsoft
+            && string.Equals(a.Uuid, session.Uuid, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            var updated = existing with
+            {
+                Name = session.Name,
+                AccessToken = session.AccessToken,
+                RefreshToken = string.IsNullOrWhiteSpace(session.RefreshToken)
+                    ? existing.RefreshToken
+                    : session.RefreshToken,
+                ExpiresAt = session.ExpiresAt,
+                SkinUrl = session.SkinUrl ?? existing.SkinUrl,
+                CapeUrl = session.CapeUrl ?? existing.CapeUrl,
+            };
+            Replace(updated);
+            _current = updated;
+            Save();
+            return updated;
+        }
+        var acc = new Account(session.Name, session.Uuid, false)
+        {
+            LoginType = LoginType.Microsoft,
+            AccessToken = session.AccessToken,
+            RefreshToken = session.RefreshToken,
+            ExpiresAt = session.ExpiresAt,
+            SkinUrl = session.SkinUrl,
+            CapeUrl = session.CapeUrl,
+        };
+        _accounts.Add(acc);
+        _current = acc;
+        Save();
+        return acc;
+    }
+
+    /// <summary>
+    /// 重拉某个微软账号的档案（皮肤 / 披风地址），走 refresh_token 换新 MC 令牌再查 profile。
+    /// <para>为什么不直接用旧令牌查：令牌可能已过期；而且 refresh 顺手把 ACTIVE 披风这类
+    /// 会变的东西刷新一遍，比只查一次档案更稳。</para>
+    /// 失败返回 null（没刷新令牌 / 网络问题），调用方提示重新登录。
+    /// </summary>
+    public async Task<Account?> RefreshMicrosoftAsync(string id, CancellationToken ct = default)
+    {
+        var acc = _accounts.FirstOrDefault(a => a.Id == id);
+        if (acc?.LoginType != LoginType.Microsoft || string.IsNullOrWhiteSpace(acc.RefreshToken)) return null;
+        try
+        {
+            var s = await MicrosoftAuth.RefreshAsync(acc.RefreshToken!, ct);
+            var updated = acc with
+            {
+                Name = s.Name,
+                AccessToken = s.AccessToken,
+                RefreshToken = string.IsNullOrWhiteSpace(s.RefreshToken) ? acc.RefreshToken : s.RefreshToken,
+                ExpiresAt = s.ExpiresAt,
+                SkinUrl = s.SkinUrl,
+                CapeUrl = s.CapeUrl,
+            };
+            Replace(updated);
+            if (_current?.Id == updated.Id) _current = updated;
+            Save();
+            return updated;
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "RefreshMicrosoftAsync 失败");
+            return null;
+        }
+    }
+
+    /// <summary>
     /// 刷新档案后写回皮肤 / 披风地址（null = 该槽位确实为空，会把旧值清掉）。
     /// 与 LoginYggdrasil 的 "?? existing" 语义不同：这里是用户主动点刷新，要如实反映服务端现状。
     /// </summary>
@@ -218,11 +295,41 @@ public class AuthManager
 
     public Account? Find(string id) => _accounts.FirstOrDefault(a => a.Id == id);
 
-    /// <summary>令牌临期则尝试刷新（Yggdrasil）。失败返回 false，调用方应提示重新登录。</summary>
+    /// <summary>令牌临期则尝试刷新（Yggdrasil / 微软）。失败返回 false，调用方应提示重新登录。</summary>
     public async Task<bool> RefreshTokenIfNeededAsync(CancellationToken ct = default)
     {
         var acc = _current;
-        if (acc?.LoginType != LoginType.Yggdrasil) return true;
+        if (acc == null) return true;
+
+        if (acc.LoginType == LoginType.Microsoft)
+        {
+            if (string.IsNullOrWhiteSpace(acc.RefreshToken)) return false;
+            if (!acc.TokenExpired) return true;
+            try
+            {
+                var s = await MicrosoftAuth.RefreshAsync(acc.RefreshToken!, ct);
+                var updated = acc with
+                {
+                    AccessToken = s.AccessToken,
+                    // 微软每次续期都可能换发新的 refresh token，拿到就换、拿不到留旧的
+                    RefreshToken = string.IsNullOrWhiteSpace(s.RefreshToken) ? acc.RefreshToken : s.RefreshToken,
+                    ExpiresAt = s.ExpiresAt,
+                    SkinUrl = s.SkinUrl ?? acc.SkinUrl,
+                    CapeUrl = s.CapeUrl ?? acc.CapeUrl,
+                };
+                Replace(updated);
+                _current = updated;
+                Save();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Helpers.DebugLog.Write(ex, "微软令牌续期失败");
+                return false;
+            }
+        }
+
+        if (acc.LoginType != LoginType.Yggdrasil) return true;
         if (!acc.TokenExpired) return true;
         try
         {

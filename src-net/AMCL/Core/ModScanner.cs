@@ -3,7 +3,18 @@ using System.Text.Json.Nodes;
 
 namespace AMCL.Core;
 
-/// <summary>mods 目录里的一个模组文件。</summary>
+/// <summary>实例里可管理的内容类型。三种都是「一个文件 = 一个条目」，启用/禁用靠 .disabled 后缀。</summary>
+public enum ContentKind
+{
+    /// <summary>mods/*.jar（读 jar 内元数据拿名字/版本）。</summary>
+    Mod,
+    /// <summary>resourcepacks/*.zip（读 pack.mcmeta）。</summary>
+    ResourcePack,
+    /// <summary>shaderpacks/*.zip（没有标准元数据，用文件名）。</summary>
+    ShaderPack,
+}
+
+/// <summary>mods / resourcepacks / shaderpacks 目录里的一个条目。</summary>
 public sealed class ModEntry
 {
     public required string FilePath { get; init; }
@@ -16,7 +27,7 @@ public sealed class ModEntry
 
     public string? ModId { get; set; }
 
-    /// <summary>false = 文件名是 .jar.disabled（已禁用）。</summary>
+    /// <summary>false = 文件名带 .disabled 后缀（已禁用）。</summary>
     public bool Enabled { get; set; }
 
     /// <summary>列表里显示"已禁用"角标用（Enabled 的取反，方便 x:Bind 直接绑 Visibility）。</summary>
@@ -48,54 +59,70 @@ public sealed class ModEntry
 }
 
 /// <summary>
-/// 模组目录扫描：读 jar 里的元数据（Fabric/Quilt 的 fabric.mod.json、Forge/NeoForge 的 mods.toml），
-/// 禁用状态靠扩展名 .jar ↔ .jar.disabled 表达（跟 PCL / 启动器通行做法一致，游戏自己就忽略非 .jar）。
-/// 全程只读 zip 中央目录，不解压、不加载类，坏 jar 静默跳过。
+/// 内容目录扫描：模组读 jar 元数据（Fabric/Quilt 的 fabric.mod.json、Forge/NeoForge 的 mods.toml），
+/// 资源包读 pack.mcmeta，光影没有标准元数据就用文件名。
+/// 禁用状态靠文件名后缀 <c>.disabled</c> 表达（跟 PCL / 启动器通行做法一致，游戏自己会忽略）。
+/// 全程只读 zip 中央目录，不解压、不加载类，坏包静默跳过。
 /// </summary>
 public static class ModScanner
 {
-    /// <summary>扫描 mods 目录，按文件名排序；目录不存在返回空列表。</summary>
-    public static List<ModEntry> Scan(string modsDir)
+    /// <summary>某种内容认的扩展名（不含 .disabled）。</summary>
+    private static string[] Extensions(ContentKind kind) =>
+        kind == ContentKind.Mod ? new[] { ".jar" } : new[] { ".zip" };
+
+    /// <summary>这种内容放在实例游戏目录下的哪个子目录。</summary>
+    public static string SubDir(ContentKind kind) => kind switch
+    {
+        ContentKind.ResourcePack => "resourcepacks",
+        ContentKind.ShaderPack => "shaderpacks",
+        _ => "mods",
+    };
+
+    /// <summary>扫描目录，按文件名排序；目录不存在返回空列表。</summary>
+    public static List<ModEntry> Scan(string dir, ContentKind kind)
     {
         var list = new List<ModEntry>();
-        if (!Directory.Exists(modsDir)) return list;
+        if (!Directory.Exists(dir)) return list;
 
-        foreach (var path in Directory.EnumerateFiles(modsDir)
+        var exts = Extensions(kind);
+        foreach (var path in Directory.EnumerateFiles(dir)
                      .OrderBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase))
         {
             var fileName = Path.GetFileName(path);
-            string? enabledName;
-            if (fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-                enabledName = fileName;
-            else if (fileName.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase))
-                enabledName = fileName[..^".disabled".Length];
-            else
-                continue; // 其他文件（.txt、.zip 备份等）不进列表
+            var enabled = !fileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+            var core = enabled ? fileName : fileName[..^".disabled".Length];
+
+            // 只看目标扩展名；.txt / .zip.bak / 解压出来的文件夹旁边的杂物都不进列表
+            if (!exts.Any(e => core.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
 
             var entry = new ModEntry
             {
                 FilePath = path,
                 FileName = fileName,
-                Enabled = fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase),
+                Enabled = enabled,
             };
             try { entry.SizeBytes = new FileInfo(path).Length; } catch { /* 权限/占用忽略 */ }
-            ReadMeta(entry);
+
+            if (kind == ContentKind.Mod) ReadMeta(entry);
+            else ReadPackMeta(entry);
+
             list.Add(entry);
         }
         return list;
     }
 
-    /// <summary>启用/禁用：改扩展名，返回新路径。失败抛异常由调用方提示。</summary>
+    /// <summary>
+    /// 启用/禁用：改扩展名，返回新路径。失败抛异常由调用方提示。
+    /// <para>不认「base 扩展名是不是 .jar」——资源包/光影是 .zip，后缀协议一样（.disabled 挂最后）。</para>
+    /// </summary>
     public static string SetEnabled(ModEntry mod, bool enabled)
     {
         var path = mod.FilePath;
+        var isDisabled = path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
         string target;
-        if (enabled && path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
-            target = path[..^".disabled".Length];
-        else if (!enabled && path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-            target = path + ".disabled";
-        else
-            return path; // 已经是目标状态
+        if (enabled && isDisabled) target = path[..^".disabled".Length];
+        else if (!enabled && !isDisabled) target = path + ".disabled";
+        else return path; // 已经是目标状态
 
         File.Move(path, target);
         return target;
@@ -134,6 +161,41 @@ public static class ModScanner
         catch
         {
             // 损坏 / 非 zip / 加密 jar：保留文件信息，名字退文件名
+        }
+    }
+
+    /// <summary>
+    /// 读资源包的 <c>pack.mcmeta</c>：description 当显示名（可能是字符串，也可能是
+    /// <c>{"text":"..."}</c> 这种组件对象），pack_format 当副标题。
+    /// 光影包没有标准元数据，就读不到——调用方用文件名兜底，这是正常情况。
+    /// </summary>
+    private static void ReadPackMeta(ModEntry entry)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(entry.FilePath);
+            var meta = zip.GetEntry("pack.mcmeta");
+            if (meta is null) return;
+
+            using var fs = meta.Open();
+            var node = JsonNode.Parse(fs);
+            var pack = node?["pack"];
+
+            var desc = pack?["description"];
+            var text = desc switch
+            {
+                null => null,
+                JsonObject o => o["text"]?.ToString(),
+                _ => desc.ToString(),
+            };
+            if (!string.IsNullOrWhiteSpace(text)) entry.Name = text!;
+
+            var format = pack?["pack_format"]?.ToString();
+            if (!string.IsNullOrWhiteSpace(format)) entry.Version = "格式 " + format;
+        }
+        catch
+        {
+            // 不是 zip / 没有 mcmeta / JSON 坏了：保留文件信息，名字退文件名
         }
     }
 

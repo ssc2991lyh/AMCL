@@ -201,11 +201,17 @@
                                             Tag="{x:Bind Name}"
                                             Style="{StaticResource AccentButtonStyle}"
                                             Padding="18,5" FontSize="13" />
-                                    <Button Content="&#xE712;" Click="More_Click"
-                                            Tag="{x:Bind Name}"
-                                            FontFamily="Segoe MDL2 Assets"
+                                    <!--
+                                      原来是「…」弹出菜单（打开存档/打开模组/更换图标/恢复默认/删除实例）。
+                                      哥哥 2026-12-12：「不要做这种 3 个点的，把菜单直接改成进入单独管理页面，
+                                      那些功能管理页里也会有」——所以这里只剩一个「>」进详情页。
+                                    -->
+                                    <Button Click="OpenDetail_Click" Tag="{x:Bind Name}"
                                             Style="{StaticResource CardGhostButtonStyle}"
-                                            Padding="10,5" />
+                                            Padding="10,5"
+                                            ToolTipService.ToolTip="进入这个实例的管理页">
+                                        <FontIcon Glyph="&#xE76C;" FontSize="13" />
+                                    </Button>
                                 </StackPanel>
                             </Grid>
                         </Border>

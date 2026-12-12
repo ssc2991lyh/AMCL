@@ -32,6 +32,27 @@ void Skip(string name, string reason)
     Console.WriteLine($"[SKIP] {name}  ({reason})");
 }
 
+// ---------- 0b. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- msdevicecode ----------
+// 正版登录没法在无人值守下走完（要真人去网页输码），但「设备码申请 + 解析」这一段是纯网络，
+// 能验：client id 是否被 service 接受、字段是否按预期返回。拿不到 user_code 就说明整条流程起点就废了。
+if (args.Length >= 1 && args[0].Equals("msdevicecode", StringComparison.OrdinalIgnoreCase))
+{
+    try
+    {
+        var code = await MicrosoftAuth.RequestDeviceCodeAsync();
+        Console.WriteLine($"[OK] user_code={code.UserCode}");
+        Console.WriteLine($"     verification_uri={code.VerificationUri}");
+        Console.WriteLine($"     interval={code.Interval}s expires_in={code.ExpiresIn}s");
+        Console.WriteLine("     下一步：浏览器打开上面的地址、输入 user_code 登录，即可走完 XBL → MC 档案。");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("[FAIL] 设备码申请失败：" + ex.Message);
+        Environment.ExitCode = 1;
+    }
+    return 0;
+}
+
 // ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- launch <实例名> ----------
 // 存在的意义：启动失败的现场只有 UI 里一句弹窗，GUI 又没法在沙箱里点。
 // 这条路径走的是和 UI 完全相同的 Core 链路（LaunchHelper），异常原样打出来。
@@ -594,7 +615,7 @@ try
     File.WriteAllText(Path.Combine(modsDir, "broken.jar"), "not a zip");
     File.WriteAllText(Path.Combine(modsDir, "readme.txt"), "ignore me");
 
-    var mods = ModScanner.Scan(modsDir);
+    var mods = ModScanner.Scan(modsDir, ContentKind.Mod);
     // .txt 不进列表；坏 jar 仍作为一条列出（读不到元数据就用文件名），关键是不崩
     Check("ModScanner 列出 2 个 jar、跳过 .txt", mods.Count == 2, $"count={mods.Count}");
     Check("坏 jar 用文件名兜底",
@@ -609,18 +630,18 @@ try
     Check("禁用后文件名带 .disabled", disabledPath.EndsWith(".jar.disabled"),
         Path.GetFileName(disabledPath));
     Check("禁用后原 .jar 不存在", !File.Exists(jarPath));
-    var afterDisable = ModScanner.Scan(modsDir)
+    var afterDisable = ModScanner.Scan(modsDir, ContentKind.Mod)
         .FirstOrDefault(m => m.FileName == "example-mod-1.2.3.jar.disabled");
     Check("重扫后状态是禁用", afterDisable?.Enabled == false && afterDisable.IsDisabled);
 
     var enabledPath = ModScanner.SetEnabled(afterDisable!, true);
     Check("重新启用后恢复 .jar", enabledPath.EndsWith(".jar") && !enabledPath.Contains("disabled"),
         Path.GetFileName(enabledPath));
-    Check("重新启用后状态是启用", ModScanner.Scan(modsDir)
+    Check("重新启用后状态是启用", ModScanner.Scan(modsDir, ContentKind.Mod)
         .FirstOrDefault(m => m.FileName == "example-mod-1.2.3.jar")?.Enabled == true);
 
     Check("不存在的 mods 目录返回空列表",
-        ModScanner.Scan(Path.Combine(modRoot, "nope")).Count == 0);
+        ModScanner.Scan(Path.Combine(modRoot, "nope"), ContentKind.Mod).Count == 0);
 }
 finally
 {

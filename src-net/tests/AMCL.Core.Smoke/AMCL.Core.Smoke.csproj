@@ -18,6 +18,9 @@
   <ItemGroup>
     <Compile Include="../../AMCL/Core/**/*.cs" LinkBase="Core" />
     <Compile Include="../../AMCL/Helpers/**/*.cs" LinkBase="Helpers" />
+    <!-- GameFolderActions 是纯 UI 交互层（直接读 App.Services、弹 ContentDialog），
+         测试项目里没有 App 也不该有 → 排除，别为它把 UI 单例搬进来 -->
+    <Compile Remove="../../AMCL/Helpers/GameFolderActions.cs" />
   </ItemGroup>
 
   <!-- 内嵌资源（DefaultSkins/AuthlibInjector 读）：显式 LogicalName，与主程序集资源名对齐 -->

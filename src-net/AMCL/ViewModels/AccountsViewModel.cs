@@ -310,7 +310,19 @@ public partial class AccountsViewModel : ObservableObject
         StatusText = "正在刷新贴图…";
         try
         {
-            if (model.LoginType != LoginType.Offline && !string.IsNullOrWhiteSpace(model.YggdrasilRoot))
+            if (model.LoginType == LoginType.Microsoft)
+            {
+                // 正版：靠 refresh_token 重走一遍档案查询，顺手把「当前装备的披风」这种会变的东西刷新掉
+                var updated = await _services.Auth.RefreshMicrosoftAsync(model.Id);
+                if (updated == null)
+                    throw new InvalidOperationException("这个正版账号缺少刷新令牌（或已失效），请重新登录一次。");
+                SkinStore.Invalidate(_services.AppDataDir, model.Uuid);
+                var keepId = model.Id;
+                Refresh();
+                Selected = Accounts.FirstOrDefault(i => i.Id == keepId);
+                StatusText = "贴图已刷新";
+            }
+            else if (model.LoginType != LoginType.Offline && !string.IsNullOrWhiteSpace(model.YggdrasilRoot))
             {
                 var profile = await YggdrasilClient.FetchProfileAsync(model.YggdrasilRoot!, model.Uuid);
                 if (profile == null)

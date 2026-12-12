@@ -217,10 +217,80 @@ public partial class LoginViewModel : ObservableObject
         LoginSucceeded?.Invoke();
     }
 
+    // ---- 微软正版（设备码流）----
+
+    /// <summary>正在等网页登录（轮询中）。UI 据此显示/收起进度。</summary>
+    [ObservableProperty] private bool _msWaiting;
+    /// <summary>要让用户去网页输的那串码。</summary>
+    [ObservableProperty] private string _msUserCode = "";
+    [ObservableProperty] private string _msVerificationUri = "https://www.microsoft.com/link";
+    [ObservableProperty] private string _msStatus = "";
+
+    public bool MsHasCode => !string.IsNullOrEmpty(MsUserCode);
+
+    private CancellationTokenSource? _msCts;
+
+    partial void OnMsUserCodeChanged(string value) => OnPropertyChanged(nameof(MsHasCode));
+
+    /// <summary>
+    /// 开始正版登录：申请设备码 → 自动开浏览器 → 轮询直到用户在网页上登完。
+    /// 中途可以取消（按钮或关闭对话框），取消时轮询立刻停，不留在后台空转。
+    /// </summary>
     [RelayCommand]
-    private void LoginMicrosoft()
+    private async Task StartMicrosoftLoginAsync()
     {
-        ErrorText = "Azure 应用注册中，正版登录即将开放。可先用离线登录或 Yggdrasil 外置登录。";
+        if (MsWaiting) return;
+        ErrorText = "";
+        MsUserCode = "";
+        MsStatus = "正在申请设备码…";
+        MsWaiting = true;
+        _msCts = new CancellationTokenSource();
+        try
+        {
+            var code = await MicrosoftAuth.RequestDeviceCodeAsync(_msCts.Token);
+            MsUserCode = code.UserCode;
+            MsVerificationUri = code.VerificationUri;
+
+            // 用户下一步就得去这个网页，直接替他打开，省一次复制粘贴
+            await OpenMsLinkAsync();
+
+            MsStatus = "已打开登录页：把上面的代码填进去并登录";
+            var progress = new Progress<string>(s => MsStatus = s);
+            var session = await MicrosoftAuth.WaitForLoginAsync(code, progress, _msCts.Token);
+
+            _services.Auth.LoginMicrosoft(session);
+            MsStatus = $"登录成功：{session.Name}";
+            LoginSucceeded?.Invoke();
+        }
+        catch (OperationCanceledException)
+        {
+            MsStatus = "已取消登录";
+        }
+        catch (Exception ex)
+        {
+            ErrorText = ex.Message;
+            MsStatus = "";
+        }
+        finally
+        {
+            MsWaiting = false;
+            _msCts?.Dispose();
+            _msCts = null;
+        }
+    }
+
+    /// <summary>对话框关闭 / 切页时掐掉轮询。</summary>
+    [RelayCommand]
+    public void CancelMicrosoftLogin()
+    {
+        try { _msCts?.Cancel(); } catch { /* 已释放 */ }
+    }
+
+    [RelayCommand]
+    private async Task OpenMsLinkAsync()
+    {
+        try { await Windows.System.Launcher.LaunchUriAsync(new Uri(MsVerificationUri)); }
+        catch (Exception ex) { Helpers.DebugLog.Write(ex, "打开微软登录页失败"); }
     }
 
     /// <summary>对话框底部「登录」按钮：按当前标签页分发。</summary>
@@ -233,7 +303,7 @@ public partial class LoginViewModel : ObservableObject
                 await LoginYggdrasilAsync();
                 break;
             case LoginTab.Microsoft:
-                LoginMicrosoft();
+                await StartMicrosoftLoginAsync();
                 break;
             default:
                 LoginOffline();

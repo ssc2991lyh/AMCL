@@ -30,12 +30,39 @@ public partial class InstanceDetailViewModel : ObservableObject
         _windowHeight = Instance.WindowHeight > 0 ? Instance.WindowHeight : 480;
         _autoJava = string.IsNullOrWhiteSpace(Instance.JavaPath);
 
-        RefreshMods();
+        RefreshContent();
         RefreshLog();
         _ = LoadJavasAsync();
+
+        // 图标要在 UI 线程上建 BitmapImage，构造函数本来就在 UI 线程跑
+        try
+        {
+            IconSource = !string.IsNullOrWhiteSpace(Instance.IconPath) && File.Exists(Instance.IconPath)
+                ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Instance.IconPath!))
+                : Helpers.AssetImages.LoaderDefault(Instance.Loader);
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "InstanceDetailViewModel.IconSource");
+        }
     }
 
     public GameInstance Instance { get; }
+
+    /// <summary>
+    /// 页头图标：和实例列表卡片同一套规则——自定义图优先，没设就按加载器取内嵌素材。
+    /// <para>直接摆 PNG 本身，不垫底板（哥哥 2026-12-12 对列表卡片的同一要求）。</para>
+    /// </summary>
+    [ObservableProperty]
+    private Microsoft.UI.Xaml.Media.ImageSource? _iconSource;
+
+    public bool HasIcon => IconSource != null;
+
+    partial void OnIconSourceChanged(Microsoft.UI.Xaml.Media.ImageSource? value)
+        => OnPropertyChanged(nameof(HasIcon));
+
+    /// <summary>这个是自定义图（不是加载器默认图）才允许「恢复默认」。</summary>
+    public bool HasCustomIcon => !string.IsNullOrWhiteSpace(Instance.IconPath);
 
     public string Name => Instance.Name;
     public string VersionId => Instance.VersionId;
@@ -92,14 +119,29 @@ public partial class InstanceDetailViewModel : ObservableObject
     /// <summary>开了「自动选择」时下拉框锁住，避免语义打架。</summary>
     public bool IsJavaComboEnabled => !AutoJava;
 
-    // ---------- 模组 ----------
+    // ---------- 内容管理（模组 / 资源包 / 光影）----------
 
-    public ObservableCollection<ModEntry> Mods { get; } = new();
-    [ObservableProperty] private ModEntry? _selectedMod;
-    [ObservableProperty] private string _modCountText = "";
+    /// <summary>
+    /// 当前内容类型（0=模组 1=资源包 2=光影）。三种东西是同一套交互：
+    /// 一个文件一个条目、启用/禁用靠 .disabled 后缀、删除、打开目录，所以共用一份列表，
+    /// 只按类型换扫描目录和空态文案，不写三套重复代码。
+    /// </summary>
+    [ObservableProperty] private int _contentKindIndex;
 
-    public bool HasMods => Mods.Count > 0;
-    public bool HasNoMods => Mods.Count == 0;
+    public ContentKind ContentKind =>
+        (ContentKind)Math.Clamp(ContentKindIndex, 0, 2);
+
+    public ObservableCollection<ModEntry> Contents { get; } = new();
+    [ObservableProperty] private ModEntry? _selectedContent;
+    [ObservableProperty] private string _contentCountText = "";
+    [ObservableProperty] private string _contentEmptyHint = "";
+    [ObservableProperty] private string _contentTitle = "模组";
+
+    public bool HasContent => Contents.Count > 0;
+    public bool HasNoContent => Contents.Count == 0;
+
+    /// <summary>当前类型对应的目录（打开目录 / 空态提示用）。</summary>
+    public string ContentDir => Path.Combine(GameDir, ModScanner.SubDir(ContentKind));
 
     // ---------- 日志 ----------
 
@@ -265,36 +307,60 @@ public partial class InstanceDetailViewModel : ObservableObject
         }
     }
 
-    // ---------- 模组 ----------
+    // ---------- 内容管理（模组 / 资源包 / 光影）----------
 
-    [RelayCommand]
-    private void RefreshMods()
+    partial void OnContentKindIndexChanged(int value)
     {
-        var keep = SelectedMod?.FilePath;
-        Mods.Clear();
-        foreach (var m in ModScanner.Scan(ModsDir)) Mods.Add(m);
-        SelectedMod = Mods.FirstOrDefault(m => m.FilePath == keep) ?? Mods.FirstOrDefault();
+        OnPropertyChanged(nameof(ContentKind));
+        RefreshContent();
+    }
 
-        var enabled = Mods.Count(m => m.Enabled);
-        ModCountText = Mods.Count == 0
-            ? "还没有模组。把 .jar 丢进 mods 目录，重启游戏就会加载。"
-            : $"共 {Mods.Count} 个，启用 {enabled} 个";
-        OnPropertyChanged(nameof(HasMods));
-        OnPropertyChanged(nameof(HasNoMods));
+    /// <summary>按当前类型重扫目录。切类型、增删改之后都要调。</summary>
+    [RelayCommand]
+    private void RefreshContent()
+    {
+        var kind = ContentKind;
+        var dir = Path.Combine(GameDir, ModScanner.SubDir(kind));
+        var keep = SelectedContent?.FilePath;
+
+        Contents.Clear();
+        foreach (var m in ModScanner.Scan(dir, kind)) Contents.Add(m);
+        SelectedContent = Contents.FirstOrDefault(m => m.FilePath == keep) ?? Contents.FirstOrDefault();
+
+        ContentTitle = kind switch
+        {
+            ContentKind.ResourcePack => "资源包",
+            ContentKind.ShaderPack => "光影",
+            _ => "模组",
+        };
+        ContentEmptyHint = kind switch
+        {
+            ContentKind.ResourcePack => "把资源包 .zip 丢进 resourcepacks 目录，或在游戏里「选项 → 资源包」打开文件夹。",
+            ContentKind.ShaderPack => "把光影包 .zip 丢进 shaderpacks 目录（游戏内需要 Iris 或 OptiFine 才能选）。",
+            _ => "把 .jar 丢进 mods 目录，重启游戏就会加载。",
+        };
+
+        var enabled = Contents.Count(m => m.Enabled);
+        ContentCountText = Contents.Count == 0
+            ? $"还没有{ContentTitle}"
+            : $"共 {Contents.Count} 个，启用 {enabled} 个";
+
+        OnPropertyChanged(nameof(HasContent));
+        OnPropertyChanged(nameof(HasNoContent));
+        OnPropertyChanged(nameof(ContentDir));
     }
 
     /// <summary>切换启用/禁用（改扩展名，游戏自己会忽略 .disabled）。</summary>
     [RelayCommand]
-    private void ToggleMod()
+    private void ToggleContent()
     {
-        if (SelectedMod is not { } mod) return;
+        if (SelectedContent is not { } entry) return;
         try
         {
-            var target = ModScanner.SetEnabled(mod, !mod.Enabled);
-            var index = Mods.IndexOf(mod);
-            RefreshMods();
-            if (index >= 0 && index < Mods.Count) SelectedMod = Mods[index];
-            StatusText = (mod.Enabled ? "已启用 " : "已禁用 ") + Path.GetFileName(target);
+            var wasEnabled = entry.Enabled;
+            var target = ModScanner.SetEnabled(entry, !wasEnabled);
+            RefreshContent();
+            StatusText = (wasEnabled ? "已禁用 " : "已启用 ") + Path.GetFileName(target);
         }
         catch (Exception ex)
         {
@@ -303,18 +369,60 @@ public partial class InstanceDetailViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void DeleteMod()
+    private void DeleteContent()
     {
-        if (SelectedMod is not { } mod) return;
+        if (SelectedContent is not { } entry) return;
         try
         {
-            File.Delete(mod.FilePath);
-            RefreshMods();
-            StatusText = "已删除 " + mod.FileName;
+            File.Delete(entry.FilePath);
+            RefreshContent();
+            StatusText = "已删除 " + entry.FileName;
         }
         catch (Exception ex)
         {
             ErrorRaised?.Invoke("删除失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>打开当前类型的目录（不存在就先建，玩家丢文件不用自己找路径）。</summary>
+    [RelayCommand]
+    private void OpenContentDir()
+    {
+        try
+        {
+            Directory.CreateDirectory(ContentDir);
+            Process.Start(new ProcessStartInfo(ContentDir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("打开目录失败: " + ex.Message);
+        }
+    }
+
+    // ---------- 图标 ----------
+
+    /// <summary>把图标选择落盘（null = 恢复默认）。路径由 View 侧的换图标对话框给。</summary>
+    public void ApplyIcon(string? savedPath)
+    {
+        try
+        {
+            Instance.IconPath = savedPath;
+
+            // 只改这一条，别拿内存整表回写（instances.json 的老教训）
+            var all = InstanceStore.Load(_services.BaseDir);
+            var idx = all.FindIndex(i => i.Name == Instance.Name);
+            if (idx >= 0) all[idx] = Instance;
+            InstanceStore.Save(_services.BaseDir, all);
+
+            IconSource = savedPath != null && File.Exists(savedPath)
+                ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(savedPath))
+                : Helpers.AssetImages.LoaderDefault(Instance.Loader);
+            OnPropertyChanged(nameof(HasCustomIcon));
+            StatusText = savedPath == null ? "已恢复默认图标" : "图标已更换";
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("换图标失败: " + ex.Message);
         }
     }
 

@@ -51,12 +51,46 @@
             </ScrollViewer>
         </PivotItem>
 
-        <!-- 微软正版（预留） -->
+        <!-- 微软正版（设备码流） -->
         <PivotItem Header="微软正版">
-            <StackPanel Spacing="10" Padding="0,10,0,0" VerticalAlignment="Center">
-                <TextBlock Text="🚧 正版登录接入中" FontSize="16" FontWeight="SemiBold"/>
-                <TextBlock Text="Azure 应用注册完成后开放：设备码登录 + 版权校验 + 令牌自动续期。" Opacity="0.7" TextWrapping="Wrap"/>
-                <TextBlock Text="请先用离线登录或 Yggdrasil 外置登录。" Opacity="0.5" FontSize="12" TextWrapping="Wrap"/>
+            <StackPanel Spacing="10" Padding="0,10,0,0">
+                <TextBlock Text="点底部「登录」后会自动打开微软登录页，把这串代码填进去即可。"
+                           Opacity="0.7" TextWrapping="Wrap"/>
+
+                <Border x:Name="CodeBox" CornerRadius="8" Padding="14,10"
+                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        Visibility="{x:Bind VM.MsHasCode, Mode=OneWay}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="登录代码" FontSize="11" Opacity="0.55" />
+                            <TextBlock Text="{x:Bind VM.MsUserCode, Mode=OneWay}"
+                                       FontSize="22" FontWeight="SemiBold"
+                                       FontFamily="Consolas" IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="打开登录页" VerticalAlignment="Center"
+                                Command="{x:Bind VM.OpenMsLinkCommand}" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" Spacing="10"
+                            Visibility="{x:Bind VM.MsWaiting, Mode=OneWay}">
+                    <ProgressRing Width="16" Height="16" IsActive="True" VerticalAlignment="Center" />
+                    <TextBlock Text="{x:Bind VM.MsStatus, Mode=OneWay}" Opacity="0.75"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Button Content="取消登录" HorizontalAlignment="Left"
+                        Command="{x:Bind VM.CancelMicrosoftLoginCommand}"
+                        Visibility="{x:Bind VM.MsWaiting, Mode=OneWay}" />
+
+                <TextBlock Text="需要一个已购买 Minecraft Java 版的微软账号（Xbox 档案也要有）。登录状态会存下来，之后启动自动续期。"
+                           Opacity="0.5" FontSize="12" TextWrapping="Wrap"/>
+                <TextBlock Text="{x:Bind VM.ErrorText, Mode=OneWay}" Foreground="#FFFF5C5C" TextWrapping="Wrap"/>
             </StackPanel>
         </PivotItem>
     </Pivot>
