@@ -85,7 +85,10 @@ if (args.Length >= 2 && args[0].Equals("modupdate", StringComparison.OrdinalIgno
 {
     var dir = args[1];
     var loader = args.Length >= 3 ? args[2] : "neoforge";
-    var key = args.Length >= 4 ? args[3] : "";
+    // 第 4 个参数：auto（默认，Modrinth 优先+CF 补）/ modrinth / cf；
+    // 第 5 个才是可选 API Key（根本不填也能跑，CF 走公开镜像）
+    var station = args.Length >= 4 ? args[3].ToLowerInvariant() : "auto";
+    var key = args.Length >= 5 ? args[4] : "";
     var jars = Directory.Exists(dir)
         ? Directory.EnumerateFiles(dir)
             .Where(p => p.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
@@ -98,9 +101,12 @@ if (args.Length >= 2 && args[0].Equals("modupdate", StringComparison.OrdinalIgno
     try
     {
         var progress = new Progress<string>(s => Console.WriteLine("  .. " + s));
-        var list = string.IsNullOrWhiteSpace(key)
-            ? await ModUpdateService.CheckModrinthAsync(jars, loader, progress)
-            : await ModUpdateService.CheckCurseForgeAsync(key, jars, loader, null, progress);
+        var list = station switch
+        {
+            "cf" or "curseforge" => await ModUpdateService.CheckCurseForgeAsync(key, jars, loader, null, progress),
+            "modrinth" or "mr" => await ModUpdateService.CheckModrinthAsync(jars, loader, progress),
+            _ => await ModUpdateService.CheckAutoAsync(key, jars, loader, null, progress),
+        };
         Console.WriteLine($"[OK] {list.Count} 条结果 ({sw.ElapsedMilliseconds} ms)");
         foreach (var i in list)
             Console.WriteLine($"     {(i.Matched ? "MATCH" : "  -  ")} {i.LocalFileName,-46} " +
@@ -1114,9 +1120,33 @@ Check("剥掉整合包加的 [中文名] 前缀",
     ModUpdateService.GuessQueryName("[垃圾槽] trashslot-neoforge-1.21.1-21.1.11.jar"));
 Check("纯中文名剥完是空的（交给显示名兜底）",
     ModUpdateService.GuessQueryName("[垃圾槽].jar").Length == 0);
-Check("CurseForge 没 Key 就不可用",
-    !CurseForgeClient.HasKey("") && !CurseForgeClient.HasKey(null)
+Check("HasKey：空白算没有 Key（CurseForge 现在不填也能用，走镜像）",
+    !CurseForgeClient.HasKey("") && !CurseForgeClient.HasKey("   ") && !CurseForgeClient.HasKey(null)
     && CurseForgeClient.HasKey("abc123"));
+Check("比文件名前要剥掉 .disabled 和整合包的 [中文名] 前缀",
+    ModUpdateService.LocalCoreName("[机械动力] create-1.21.1-6.0.10.jar") == "create-1.21.1-6.0.10.jar"
+    && ModUpdateService.LocalCoreName("[垃圾槽] trashslot-2.1.jar.disabled") == "trashslot-2.1.jar"
+    && ModUpdateService.LocalCoreName("plain-1.0.jar") == "plain-1.0.jar",
+    ModUpdateService.LocalCoreName("[机械动力] create-1.21.1-6.0.10.jar"));
+Check("前缀不同的同一个文件不算升级",
+    string.Equals(
+        ModUpdateService.LocalCoreName("[机械动力] create-1.21.1-6.0.10.jar"),
+        "create-1.21.1-6.0.10.jar", StringComparison.OrdinalIgnoreCase));
+Check("从文件名抠 MC 版本（别把 NeoForge 版本号当成 MC 版本）",
+    ModUpdateService.ExtractMcVersion("trashslot-neoforge-1.21.1-21.1.11.jar") == "1.21.1"
+    && ModUpdateService.ExtractMcVersion("[机械动力] create-1.20.1-6.0.10.jar") == "1.20.1"
+    && ModUpdateService.ExtractMcVersion("Iceberg-1.21.1-neoforge-1.3.2.jar") == "1.21.1"
+    && ModUpdateService.ExtractMcVersion("invincible-21.15.8.1-mc1.21.1-neoforge.jar") == "1.21.1"
+    && ModUpdateService.ExtractMcVersion("kaleidoscopedoll-1.4.1-neoforge+mc1.21.1.jar") == "1.21.1",
+    ModUpdateService.ExtractMcVersion("invincible-21.15.8.1-mc1.21.1-neoforge.jar"));
+Check("判不出 MC 版本时返回 null（不许瞎猜）",
+    ModUpdateService.ExtractMcVersion("ponderforkc-1.0.0.jar") == null);
+Check("下载直链可回落公开镜像（forgecdn / modrinth CDN）",
+    ModUpdateService.MirrorizeDownload("https://edge.forgecdn.net/files/9113/641/a.jar")
+        == "https://mod.mcimirror.top/files/9113/641/a.jar"
+    && ModUpdateService.MirrorizeDownload("https://cdn.modrinth.com/data/x/y/a.jar")
+        == "https://mod.mcimirror.top/data/x/y/a.jar"
+    && ModUpdateService.MirrorizeDownload("https://example.com/a.jar") == "https://example.com/a.jar");
 Check("ModUpdateInfo：没匹配上时 StateText 用 Note",
     new ModUpdateInfo
     {

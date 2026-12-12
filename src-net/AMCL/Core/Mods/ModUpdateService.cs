@@ -449,80 +449,36 @@ public static class ModUpdateService
     // ==================== CurseForge ====================
 
     /// <summary>
-    /// CurseForge 批量核对（需要 API Key）。按名字搜 → 挑名字最像的 → 拉文件列表判可升级。
-    /// <paramref name="gameVersion"/> 为空时只用「文件名不同 &amp;&amp; 日期更新」判断。
+    /// CurseForge 批量核对。<b>不需要 API Key</b>：请求走公开镜像（匿名），
+    /// 设置里填了 Key 只是镜像挂了之后的备用直连。
+    /// <para>流程：按名字搜 → 挑名字最像的 → 拉文件列表 → 文件名不同且有直链就算可升级。
+    /// 官方没有指纹（hash）查询接口，所以只能靠名字，这也是它不如 Modrinth 准的原因。</para>
     /// </summary>
     public static async Task<List<ModUpdateInfo>> CheckCurseForgeAsync(
-        string apiKey, IReadOnlyList<(string Path, string Name)> jars, string? loader,
+        string? apiKey, IReadOnlyList<(string Path, string Name)> jars, string? loader,
         string? gameVersion = null, IProgress<string>? progress = null, CancellationToken ct = default)
     {
-        var result = new List<ModUpdateInfo>();
-        if (!CurseForgeClient.HasKey(apiKey)) return result;
-
         var targets = jars.Take(MaxCheck).ToList();
-        var index = 0;
-        foreach (var jar in targets)
-        {
-            ct.ThrowIfCancellationRequested();
-            index++;
-            var localName = Path.GetFileName(jar.Path);
-            var query = string.IsNullOrWhiteSpace(jar.Name)
-                ? Path.GetFileNameWithoutExtension(localName).Replace(".disabled", "")
-                : jar.Name;
-            progress?.Report($"CurseForge 匹配 {index}/{targets.Count}：{query}");
+        if (targets.Count == 0) return new List<ModUpdateInfo>();
 
+        // 每个模组要两次请求（搜索 + 文件列表），串行跑一百多个要两分钟，
+        // 所以开 4 个并发——镜像自己有缓存，并发压力不大。
+        var slots = new System.Collections.Concurrent.ConcurrentDictionary<string, ModUpdateInfo>(
+            StringComparer.OrdinalIgnoreCase);
+        var done = 0;
+        progress?.Report($"CurseForge 核对 {targets.Count} 个模组…");
+
+        using var gate = new SemaphoreSlim(4);
+        var tasks = targets.Select(async jar =>
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                var hits = await CurseForgeClient.SearchModsAsync(apiKey, query, gameVersion, loader, 8, ct)
+                var info = await CheckOneCurseForgeAsync(apiKey, jar, loader, gameVersion, ct)
                     .ConfigureAwait(false);
-                var best = hits.FirstOrDefault(h => NameMatches(query, h.Name))
-                           ?? hits.FirstOrDefault(h => NameMatches(query, h.Slug));
-                if (best == null)
-                {
-                    result.Add(new ModUpdateInfo
-                    {
-                        LocalPath = jar.Path, LocalFileName = localName,
-                        Station = ModStation.CurseForge, Note = "CurseForge 上没有这个名字",
-                    });
-                    continue;
-                }
-
-                var files = await CurseForgeClient.ListFilesAsync(apiKey, best.Id, gameVersion, loader, ct)
-                    .ConfigureAwait(false);
-                // 最新一个「文件名叫得上」的文件：按日期倒序第一个
-                var newest = files.OrderByDescending(f => f.FileDate).FirstOrDefault();
-
-                if (newest == null)
-                {
-                    result.Add(new ModUpdateInfo
-                    {
-                        LocalPath = jar.Path, LocalFileName = localName,
-                        Station = ModStation.CurseForge, ProjectId = best.Id.ToString(),
-                        ProjectTitle = best.Name, IconUrl = best.IconUrl,
-                        Note = "没有适配当前版本的文件",
-                    });
-                    continue;
-                }
-
-                var sameName = string.Equals(
-                    StripDisabled(localName), newest.FileName, StringComparison.OrdinalIgnoreCase);
-                var download = newest.DownloadUrl;
-                if (string.IsNullOrEmpty(download))
-                    download = await CurseForgeClient
-                        .GetDownloadUrlAsync(apiKey, best.Id, newest.Id, ct).ConfigureAwait(false);
-
-                result.Add(new ModUpdateInfo
-                {
-                    LocalPath = jar.Path, LocalFileName = localName,
-                    Station = ModStation.CurseForge,
-                    ProjectId = best.Id.ToString(), ProjectTitle = best.Name, IconUrl = best.IconUrl,
-                    CurrentVersion = StripDisabled(localName),
-                    LatestVersion = newest.FileName,
-                    DownloadUrl = download, LatestFileName = newest.FileName,
-                    HasUpdate = !sameName && !string.IsNullOrEmpty(download),
-                    Note = sameName ? "已是最新"
-                        : string.IsNullOrEmpty(download) ? "最新文件没有直链（作者关了分发）" : null,
-                });
+                slots[jar.Path] = info;
+                var n = Interlocked.Increment(ref done);
+                if (n % 5 == 0) progress?.Report($"CurseForge 已核对 {n}/{targets.Count}…");
             }
             catch (OperationCanceledException)
             {
@@ -530,17 +486,136 @@ public static class ModUpdateService
             }
             catch (Exception ex)
             {
-                Helpers.DebugLog.Write(ex, "ModUpdateService CurseForge " + localName);
-                result.Add(new ModUpdateInfo
+                Helpers.DebugLog.Write(ex, "ModUpdateService CurseForge " + jar.Path);
+                slots[jar.Path] = new ModUpdateInfo
                 {
-                    LocalPath = jar.Path, LocalFileName = localName,
-                    Station = ModStation.CurseForge, Note = "查询失败：" + ex.Message,
-                });
+                    LocalPath = jar.Path,
+                    LocalFileName = Path.GetFileName(jar.Path),
+                    Station = ModStation.CurseForge,
+                    Note = "查询失败：" + ex.Message,
+                };
             }
-        }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToList();
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
 
         progress?.Report("核对完成");
-        return result;
+        // 保持和传入顺序一致，列表看起来才不会跳
+        return targets
+            .Select(t => slots.TryGetValue(t.Path, out var i) ? i : null)
+            .Where(i => i != null)
+            .Select(i => i!)
+            .ToList();
+    }
+
+    /// <summary>
+    /// 从文件名里抠 MC 版本（<c>trashslot-1.21.1-21.1.11.jar → 1.21.1</c>）。
+    /// <para>只认两种形态，否则会跟模组/加载器自己的版本号打架：</para>
+    /// <list type="bullet">
+    /// <item><c>1.7</c> ~ <c>1.29</c>（装模组的 MC 版本区间，不会把 <c>1.0.0</c> 这种模组版本号当 MC）</item>
+    /// <item><c>26.x</c> ~ <c>29.x</c>（MC 改制后的年.月版本号；<c>21.15.8</c> 是 NeoForge 版本，不匹配）</item>
+    /// </list>
+    /// </summary>
+    internal static string? ExtractMcVersion(string fileName)
+    {
+        var core = LocalCoreName(fileName);
+        var m = Regex.Match(core,
+            @"(?:^|[-_+ ])(?:mc)?(?<v>1\.(?:[789]|1\d|2\d)(?:\.\d{1,2})?|2[6-9]\.\d{1,2}(?:\.\d)?)(?=[-_+ .]|$)",
+            RegexOptions.IgnoreCase);
+        return m.Success ? m.Groups["v"].Value : null;
+    }
+
+    /// <summary>站上这个文件是否声明支持某个 MC 版本。</summary>
+    private static bool FileSupports(CfFile file, string? mcVersion)
+    {
+        if (string.IsNullOrEmpty(mcVersion) || file.GameVersions.Count == 0) return false;
+        return file.GameVersions.Any(g => string.Equals(g, mcVersion, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>单个模组：搜名字 → 挑最像的 → 比文件名。</summary>
+    private static async Task<ModUpdateInfo> CheckOneCurseForgeAsync(string? apiKey,
+        (string Path, string Name) jar, string? loader, string? gameVersion, CancellationToken ct)
+    {
+        var localName = Path.GetFileName(jar.Path);
+
+        // 搜索词：modId / 文件名都先过一遍「砍版本号、剥 [中文名]」，
+        // 再把下划线换成空格——CurseForge 搜 "ars_nouveau" 一条都没有，搜 "ars nouveau" 才中。
+        var raw = string.IsNullOrWhiteSpace(jar.Name) ? localName : jar.Name;
+        var query = GuessQueryName(raw.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) ? raw : raw + ".jar");
+        if (query.Length < 2) query = GuessQueryName(localName);
+        if (query.Length < 2) query = Path.GetFileNameWithoutExtension(StripDisabled(localName));
+        query = query.Replace('_', ' ').Replace('-', ' ').Trim();
+        if (query.Length == 0) query = raw;
+
+        var hits = await CurseForgeClient.SearchModsAsync(apiKey, query, gameVersion, loader, 8, ct)
+            .ConfigureAwait(false);
+        var best = hits.FirstOrDefault(h => NameMatches(query, h.Name))
+                   ?? hits.FirstOrDefault(h => NameMatches(query, h.Slug));
+        if (best == null)
+        {
+            return new ModUpdateInfo
+            {
+                LocalPath = jar.Path, LocalFileName = localName,
+                Station = ModStation.CurseForge, Note = "CurseForge 上没有这个名字",
+            };
+        }
+
+        var files = await CurseForgeClient.ListFilesAsync(apiKey, best.Id, gameVersion, loader, ct)
+            .ConfigureAwait(false);
+
+        // ⚠️ 版本兜底：官方接口的 gameVersion 过滤是「尽力而为」，镜像也不一定严格执行。
+        // 实测不校验的话，1.21.1 的 trashslot 会被判成「可升到 neoforge-26.4」——MC 26.4 是另一个大版本，
+        // 装上去直接崩。所以这里自己对一遍：文件必须声明支持这个 MC 版本。
+        var targetMc = gameVersion;
+        if (string.IsNullOrEmpty(targetMc)) targetMc = ExtractMcVersion(localName);
+
+        var sameVersionFiles = files
+            .Where(f => FileSupports(f, targetMc))
+            .OrderByDescending(f => f.FileDate)
+            .ToList();
+        // 一个都声明支持不了：宁可不说能升级，也不给个会崩的版本
+        var newest = sameVersionFiles.FirstOrDefault();
+        if (newest == null)
+        {
+            var fallback = files.OrderByDescending(f => f.FileDate).FirstOrDefault();
+            return new ModUpdateInfo
+            {
+                LocalPath = jar.Path, LocalFileName = localName,
+                Station = ModStation.CurseForge, ProjectId = best.Id.ToString(),
+                ProjectTitle = best.Name, IconUrl = best.IconUrl,
+                CurrentVersion = LocalCoreName(localName),
+                LatestVersion = fallback?.FileName,
+                Note = string.IsNullOrEmpty(targetMc)
+                    ? "判断不出适配的 MC 版本，先不提示升级"
+                    : $"最新版是给别的 MC 版本的（没有 {targetMc} 的文件）",
+            };
+        }
+
+        // 比文件名时要去掉 .disabled 和整合包的 [中文名] 前缀，
+        // 不然「[机械动力] create-6.0.10.jar」和「create-6.0.10.jar」会被当成两个版本
+        var localCore = LocalCoreName(localName);
+        var sameName = string.Equals(localCore, newest.FileName, StringComparison.OrdinalIgnoreCase);
+        var download = newest.DownloadUrl;
+        if (string.IsNullOrEmpty(download))
+            download = await CurseForgeClient
+                .GetDownloadUrlAsync(apiKey, best.Id, newest.Id, ct).ConfigureAwait(false);
+
+        return new ModUpdateInfo
+        {
+            LocalPath = jar.Path, LocalFileName = localName,
+            Station = ModStation.CurseForge,
+            ProjectId = best.Id.ToString(), ProjectTitle = best.Name, IconUrl = best.IconUrl,
+            CurrentVersion = localCore,
+            LatestVersion = newest.FileName,
+            DownloadUrl = download, LatestFileName = newest.FileName,
+            HasUpdate = !sameName && !string.IsNullOrEmpty(download),
+            Note = sameName ? "已是最新"
+                : string.IsNullOrEmpty(download) ? "最新文件没有直链（作者关了分发）" : null,
+        };
     }
 
     // ==================== 安装（替换） ====================
@@ -581,9 +656,24 @@ public static class ModUpdateService
         }
     }
 
+    /// <summary>
+    /// CurseForge 的文件直链（edge.forgecdn.net）在国内经常拉不动，
+    /// 失败后回落到公开镜像 —— PCL 的 DlSourceModDownloadGet 也是这么换的。
+    /// </summary>
+    internal static string MirrorizeDownload(string url) => url
+        .Replace("https://edge.forgecdn.net", "https://mod.mcimirror.top")
+        .Replace("https://mediafilez.forgecdn.net", "https://mod.mcimirror.top")
+        .Replace("https://cdn.modrinth.com", "https://mod.mcimirror.top");
+
     private static async Task DownloadToFileAsync(string url, string dest, CancellationToken ct)
     {
         Exception? last = null;
+        // 第一轮原址，第二轮换镜像
+        var candidates = new List<string> { url };
+        var mirrored = MirrorizeDownload(url);
+        if (mirrored != url) candidates.Add(mirrored);
+
+        foreach (var candidate in candidates)
         for (var attempt = 0; attempt < 3; attempt++)
         {
             try
@@ -591,7 +681,7 @@ public static class ModUpdateService
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromMinutes(5));
                 using var resp = await Net.Client
-                    .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+                    .GetAsync(candidate, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                 resp.EnsureSuccessStatusCode();
                 await using var src = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
                 await using var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None);
@@ -608,7 +698,7 @@ public static class ModUpdateService
                 if (attempt < 2) await Task.Delay(600 * (attempt + 1), ct).ConfigureAwait(false);
             }
         }
-        throw new IOException("下载失败: " + last?.Message, last);
+        throw new IOException("下载失败（原址与镜像都试过）: " + last?.Message, last);
     }
 
     // ==================== 小工具 ====================
@@ -617,6 +707,65 @@ public static class ModUpdateService
         fileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
             ? fileName[..^".disabled".Length]
             : fileName;
+
+    /// <summary>
+    /// 去掉 <c>.disabled</c> 和整合包加的 <c>[中文名] </c> 前缀，只剩真正的文件名。
+    /// <para>整合包会把 <c>create-6.0.10.jar</c> 改成 <c>[机械动力] create-6.0.10.jar</c>，
+    /// 不剥前缀直接和站上的文件名比，会得出「文件名不同 → 可升级」的假结论
+    /// （实测把 66 个模组误判成可升级，真正常年更新的只有 20 多个）。</para>
+    /// </summary>
+    internal static string LocalCoreName(string fileName)
+    {
+        var name = StripDisabled(fileName);
+        for (var i = 0; i < 3; i++)
+        {
+            var stripped = Regex.Replace(name, @"^\s*[\[\(【（][^\]\)】）]*[\]\)】）]\s*", "");
+            if (stripped == name) break;
+            name = stripped;
+        }
+        return name;
+    }
+
+    /// <summary>
+    /// 自动模式：<b>Modrinth 优先，没匹配上的再交给 CurseForge</b>。
+    /// <para>Modrinth 按 SHA-1 精确匹配、版本判断可靠，所以永远先它；
+    /// CurseForge 只能按名字搜、容易误判，只用来补「Modrinth 上没有」的那部分
+    /// （中文整合包里这类通常是作者只发在 CurseForge 的模组）。</para>
+    /// </summary>
+    public static async Task<List<ModUpdateInfo>> CheckAutoAsync(
+        string? apiKey, IReadOnlyList<(string Path, string Name)> jars, string? loader,
+        string? gameVersion = null, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var modrinth = await CheckModrinthAsync(jars, loader, progress, ct).ConfigureAwait(false);
+
+        // 需要 CurseForge 补的：完全没匹配上，或者只按名字补了个图标（拿不到版本号 → 判不了更新）
+        var missingPaths = new HashSet<string>(
+            modrinth.Where(r => !r.Matched || r.CurrentVersion == null).Select(r => r.LocalPath),
+            StringComparer.OrdinalIgnoreCase);
+        var missingJars = jars.Where(j => missingPaths.Contains(j.Path)).ToList();
+        if (missingJars.Count == 0) return modrinth;
+
+        progress?.Report($"Modrinth 差 {missingJars.Count} 个，交给 CurseForge 补…");
+        List<ModUpdateInfo> cf;
+        try
+        {
+            cf = await CheckCurseForgeAsync(apiKey, missingJars, loader, gameVersion, progress, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "ModUpdateService.CheckAuto CurseForge 补充失败");
+            progress?.Report("CurseForge 补充失败，只用 Modrinth 的结果");
+            return modrinth;
+        }
+
+        var cfByPath = cf.Where(c => c.Matched)
+            .GroupBy(c => c.LocalPath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        return modrinth.Select(r =>
+            cfByPath.TryGetValue(r.LocalPath, out var better) ? better : r).ToList();
+    }
 
     private static List<string> Strings(JsonNode? node, string key)
     {

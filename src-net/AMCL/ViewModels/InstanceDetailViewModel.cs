@@ -481,11 +481,16 @@ public partial class InstanceDetailViewModel : ObservableObject
     /// <summary>只有「模组」这一类能联网核对（资源包/光影/存档没有版本概念）。</summary>
     public bool AreaSupportsUpdate => CurrentArea == ContentArea.Mod;
 
-    /// <summary>来源下拉：0 = Modrinth（不用 Key，主力），1 = CurseForge（要填 Key）。</summary>
+    /// <summary>
+    /// 来源下拉。<b>默认自动</b>：Modrinth 按文件指纹精确匹配、版本判断可靠，所以永远先它；
+    /// 没匹配上的再交给 CurseForge 补（那部分多是作者只发在 CurseForge 的模组）。
+    /// 两个站都不需要 Key：CurseForge 走公开镜像。
+    /// </summary>
     public List<string> ModStations { get; } = new()
     {
-        "Modrinth（推荐，不用 Key）",
-        "CurseForge（需要在设置里填 API Key）",
+        "自动（Modrinth 优先，缺的补 CurseForge）",
+        "仅 Modrinth",
+        "仅 CurseForge",
     };
 
     [ObservableProperty] private int _modStationIndex;
@@ -544,28 +549,32 @@ public partial class InstanceDetailViewModel : ObservableObject
             return;
         }
 
-        var useCurseForge = ModStationIndex == 1;
+        var useCurseForge = ModStationIndex == 2;
+        var useModrinthOnly = ModStationIndex == 1;
+        // CurseForge 默认走公开镜像（匿名可用），设置里填的 Key 只是镜像挂了之后的备用直连
         var apiKey = _services.Settings.CurseForgeApiKey ?? "";
-        if (useCurseForge && !CurseForgeClient.HasKey(apiKey))
-        {
-            ModCheckStatus = "没填 CurseForge API Key。去「设置 → CurseForge API Key」填一个（console.curseforge.com 免费申请），或改用 Modrinth。";
-            return;
-        }
 
         IsCheckingMods = true;
         ModCheckStatus = "开始联网核对…";
         try
         {
             var progress = new Progress<string>(s => ModCheckStatus = s);
+            var mcVersion = ResolveMcVersion();
             List<ModUpdateInfo> results;
             if (useCurseForge)
             {
                 results = await ModUpdateService.CheckCurseForgeAsync(
-                    apiKey, jars, Instance.Loader, ResolveMcVersion(), progress);
+                    apiKey, jars, Instance.Loader, mcVersion, progress);
+            }
+            else if (useModrinthOnly)
+            {
+                results = await ModUpdateService.CheckModrinthAsync(jars, Instance.Loader, progress);
             }
             else
             {
-                results = await ModUpdateService.CheckModrinthAsync(jars, Instance.Loader, progress);
+                // 自动：Modrinth 优先，它的指纹匹配更准；没匹配上的再让 CurseForge 补
+                results = await ModUpdateService.CheckAutoAsync(
+                    apiKey, jars, Instance.Loader, mcVersion, progress);
             }
 
             var byPath = results
@@ -591,7 +600,9 @@ public partial class InstanceDetailViewModel : ObservableObject
             }
 
             var updatable = Items.Count(r => r.CanUpdate);
-            ModCheckStatus = $"核对完成：{matched} 个在 {StationLabel(useCurseForge)} 上找到，"
+            var stationText = useCurseForge ? "CurseForge"
+                : useModrinthOnly ? "Modrinth" : "Modrinth / CurseForge";
+            ModCheckStatus = $"核对完成：{matched} 个在 {stationText} 上找到，"
                              + $"{withIcon} 个拿到图标，{updatable} 个可升级";
             StatusText = ModCheckStatus;
             OnPropertyChanged(nameof(HasAnyUpdate));
@@ -610,8 +621,6 @@ public partial class InstanceDetailViewModel : ObservableObject
             OnPropertyChanged(nameof(UpdateSummaryText));
         }
     }
-
-    private static string StationLabel(bool curseForge) => curseForge ? "CurseForge" : "Modrinth";
 
     /// <summary>当前实例的底座 MC 版本（CurseForge 按版本过滤要用；推不出来就不过滤）。</summary>
     private string? ResolveMcVersion()

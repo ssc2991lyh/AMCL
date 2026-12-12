@@ -36,15 +36,22 @@ public sealed record CfFile(
 
 /// <summary>
 /// CurseForge 官方 API v1 客户端。
-/// <para>⚠️ <b>必须有 API Key</b>：CurseForge 不允许把 key 随客户端分发，用户得自己去
-/// <c>console.curseforge.com</c> 免费申请一个填进设置页。没填 key 时整个 CurseForge 通路
-/// 直接不可用（UI 上会说明原因，不静默失败）。</para>
-/// <para>网页版内部接口和 cfwidget 都试过：网页版被 Cloudflare 拦，
-/// cfwidget 只有「按 slug 取单个项目」且单个响应能到 2.8MB，都没法按名字搜，所以走官方 API。</para>
+/// <para><b>默认不需要 Key</b>：先走公开镜像 <c>mod.mcimirror.top/curseforge</c>
+/// （PCL 的 ModDownload.DlSourceModGet 用的同一个镜像），镜像挂了才用用户自填的
+/// API Key 打官方域名。CurseForge 的内容是公众资源，查个图标/版本号不该先让人去注册 Key。</para>
+/// <para>⚠️ 官方 API 本身确实要 <c>x-api-key</c>，PCL 是**编译期把 key 注进二进制**
+/// （Secrets.CurseForgeAPIKey ← EnvironmentInteropGenerator 生成的 SecretDictionary）。
+/// 我们不能照搬：key 不允许随客户端分发，抄别人的更不行，所以走镜像 + 用户自备。</para>
+/// <para>网页版内部接口被 Cloudflare 拦、cfwidget 只支持按 slug 取单个项目（单响应能到 2.8MB
+/// 还会被截断），都试过不可用，镜像是目前唯一「匿名可用」的通路。</para>
 /// </summary>
 public static class CurseForgeClient
 {
-    private const string Base = "https://api.curseforge.com/v1";
+    /// <summary>公开镜像（匿名，无需 Key）。</summary>
+    private const string MirrorBase = "https://mod.mcimirror.top/curseforge/v1";
+
+    /// <summary>官方域名（需要 Key）。</summary>
+    private const string OfficialBase = "https://api.curseforge.com/v1";
 
     /// <summary>Minecraft 的 gameId。</summary>
     private const int GameMinecraft = 432;
@@ -58,11 +65,11 @@ public static class CurseForgeClient
     /// 按名字搜模组。<paramref name="gameVersion"/> / <paramref name="loader"/> 为空表示不过滤。
     /// 返回按相关度排好序的候选（调用方自己挑最佳匹配）。
     /// </summary>
-    public static async Task<List<CfMod>> SearchModsAsync(string apiKey, string query,
+    public static async Task<List<CfMod>> SearchModsAsync(string? apiKey, string query,
         string? gameVersion = null, string? loader = null, int pageSize = 10,
         CancellationToken ct = default)
     {
-        var url = new StringBuilder(Base).Append("/mods/search?gameId=").Append(GameMinecraft);
+        var url = new StringBuilder("/mods/search?gameId=").Append(GameMinecraft);
         url.Append("&classId=").Append(ClassMods);
         url.Append("&searchFilter=").Append(Uri.EscapeDataString(query));
         url.Append("&sortField=2&sortOrder=desc"); // 2 = 下载量
@@ -86,10 +93,10 @@ public static class CurseForgeClient
     }
 
     /// <summary>列某个模组的文件（新→旧）。</summary>
-    public static async Task<List<CfFile>> ListFilesAsync(string apiKey, long modId,
+    public static async Task<List<CfFile>> ListFilesAsync(string? apiKey, long modId,
         string? gameVersion = null, string? loader = null, CancellationToken ct = default)
     {
-        var url = new StringBuilder(Base).Append("/mods/").Append(modId).Append("/files?pageSize=50");
+        var url = new StringBuilder("/mods/").Append(modId).Append("/files?pageSize=50");
         if (!string.IsNullOrEmpty(gameVersion)) url.Append("&gameVersion=").Append(Uri.EscapeDataString(gameVersion));
         if (LoaderType(loader) is { } lt) url.Append("&modLoaderType=").Append(lt);
 
@@ -114,12 +121,12 @@ public static class CurseForgeClient
     }
 
     /// <summary>下载链接可能为 null（作者关了第三方分发），单独问一次重定向地址。</summary>
-    public static async Task<string?> GetDownloadUrlAsync(string apiKey, long modId, long fileId,
+    public static async Task<string?> GetDownloadUrlAsync(string? apiKey, long modId, long fileId,
         CancellationToken ct = default)
     {
         try
         {
-            var json = await GetAsync($"{Base}/mods/{modId}/files/{fileId}/download-url", apiKey, ct)
+            var json = await GetAsync($"/mods/{modId}/files/{fileId}/download-url", apiKey, ct)
                 .ConfigureAwait(false);
             return (JsonNode.Parse(json) as JsonObject)?.Str("data");
         }
@@ -150,38 +157,52 @@ public static class CurseForgeClient
         return names.Count == 0 ? "未知作者" : string.Join(", ", names.Take(2));
     }
 
-    private static async Task<string> GetAsync(string url, string apiKey, CancellationToken ct)
+    /// <summary>
+    /// 发请求：<b>先镜像（匿名）→ 再官方（有 Key 才试）</b>。
+    /// <paramref name="pathAndQuery"/> 是以 <c>/mods/...</c> 开头的相对路径。
+    /// </summary>
+    private static async Task<string> GetAsync(string pathAndQuery, string? apiKey, CancellationToken ct)
     {
-        Exception? last = null;
-        for (var attempt = 0; attempt < 2; attempt++)
+        var errors = new List<string>();
+        for (var round = 0; round < 2; round++)
         {
-            try
+            // 0 = 镜像；1 = 官方（只在有 Key 时）
+            var useMirror = round == 0;
+            if (!useMirror && !HasKey(apiKey)) break;
+            var baseUrl = useMirror ? MirrorBase : OfficialBase;
+
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(TimeSpan.FromSeconds(25));
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.Add("x-api-key", apiKey);
-                req.Headers.Accept.ParseAdd("application/json");
-                using var resp = await Net.Client.SendAsync(req, cts.Token).ConfigureAwait(false);
-                if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
-                    throw new IOException("CurseForge 拒绝了请求：API Key 无效或没有权限");
-                resp.EnsureSuccessStatusCode();
-                return await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (IOException)
-            {
-                throw;
-            }
-            catch (Exception e)
-            {
-                last = e;
-                if (attempt == 0) await Task.Delay(500, ct).ConfigureAwait(false);
+                try
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(TimeSpan.FromSeconds(25));
+                    using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + pathAndQuery);
+                    if (!useMirror && HasKey(apiKey)) req.Headers.Add("x-api-key", apiKey);
+                    req.Headers.Accept.ParseAdd("application/json");
+                    using var resp = await Net.Client.SendAsync(req, cts.Token).ConfigureAwait(false);
+                    if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                        throw new IOException(useMirror
+                            ? "镜像拒绝了请求"
+                            : "CurseForge 拒绝了请求：API Key 无效或没有权限");
+                    resp.EnsureSuccessStatusCode();
+                    return await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    if (attempt == 1)
+                        errors.Add($"{(useMirror ? "镜像" : "官方")}: {e.Message}");
+                    else
+                        await Task.Delay(400, ct).ConfigureAwait(false);
+                }
             }
         }
-        throw new IOException($"CurseForge 请求失败: {last?.Message}", last);
+
+        throw new IOException(
+            "CurseForge 查询失败（镜像和官方都不通）: " + string.Join("；", errors));
     }
 }
