@@ -91,7 +91,7 @@ public partial class InstanceDetailViewModel : ObservableObject
         ? "还没启动过"
         : Instance.LastPlayed.ToString("yyyy-MM-dd HH:mm");
 
-    public string GameDir => _services.GameDir(Instance.Name);
+    public string GameDir => _services.GameDirFor(Instance);
 
     public string ModsDir => Path.Combine(GameDir, "mods");
 
@@ -428,15 +428,30 @@ public partial class InstanceDetailViewModel : ObservableObject
 
     // ---------- 日志 ----------
 
+    /// <summary>把绝对路径折成「相对游戏根」的显示串（在根外面的就原样给出全路径）。</summary>
+    private string RelativeToBase(string fullPath)
+    {
+        try
+        {
+            var rel = Path.GetRelativePath(_services.BaseDir, fullPath);
+            return rel.StartsWith("..", StringComparison.Ordinal) ? fullPath : rel;
+        }
+        catch
+        {
+            return fullPath;
+        }
+    }
+
     [RelayCommand]
     private void RefreshLog()
     {
-        // 游戏日志优先（games/<name>/logs/latest.log），没有就看启动器的 run.log
+        // 游戏日志优先（<游戏目录>/logs/latest.log），没有就看启动器的 run.log
         var gameLog = Path.Combine(GameDir, "logs", "latest.log");
         if (File.Exists(gameLog))
         {
             LogText = ReadTail(gameLog, 400);
-            LogSourceText = "games\\" + Instance.Name + "\\logs\\latest.log";
+            // 别硬拼 "games\<名字>"：导入的实例日志在 versions\<id>\logs 下
+            LogSourceText = RelativeToBase(gameLog);
             return;
         }
         var runLog = _services.RunLogFile;
@@ -495,8 +510,27 @@ public partial class InstanceDetailViewModel : ObservableObject
 
         if (!keepSaves)
         {
-            try { Directory.Delete(GameDir, true); }
-            catch (Exception ex) { ErrorRaised?.Invoke("实例已移除，但存档目录删除失败: " + ex.Message); }
+            // ⚠️ 不能无脑删：导入的实例 GameDir 可能是整个 .minecraft（非版本隔离）
+            // 或 versions/<id>（版本隔离）——这两处都不是本实例独占，删掉会连带
+            // 别的实例、存档甚至整个游戏根一起没。只有真正专属的目录才删。
+            var target = Path.GetFullPath(GameDir).TrimEnd(Path.DirectorySeparatorChar);
+            var baseDir = Path.GetFullPath(_services.BaseDir).TrimEnd(Path.DirectorySeparatorChar);
+            var versionsRoot = Path.Combine(baseDir, "versions") + Path.DirectorySeparatorChar;
+            var shared = string.Equals(target, baseDir, StringComparison.OrdinalIgnoreCase)
+                         || target.StartsWith(versionsRoot, StringComparison.OrdinalIgnoreCase);
+
+            if (shared)
+            {
+                Helpers.DebugLog.Write($"DeleteInstance: 跳过删除共享目录 {target}");
+                InfoRaised?.Invoke(
+                    $"「{Instance.Name}」已从列表移除。它的目录 {target} 是共享的" +
+                    "（整个游戏根或版本目录），已原样保留，没有删任何文件。");
+            }
+            else
+            {
+                try { Directory.Delete(target, true); }
+                catch (Exception ex) { ErrorRaised?.Invoke("实例已移除，但存档目录删除失败: " + ex.Message); }
+            }
         }
         Deleted?.Invoke();
     }

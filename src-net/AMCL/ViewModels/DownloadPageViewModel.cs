@@ -543,7 +543,7 @@ public partial class DownloadPageViewModel : ObservableObject
             string dir;
             if (target?.InstanceName is { Length: > 0 } name)
             {
-                dir = Path.Combine(_services.GameDir(name), subDir);
+                dir = Path.Combine(_services.GameDirFor(name), subDir);
             }
             else
             {

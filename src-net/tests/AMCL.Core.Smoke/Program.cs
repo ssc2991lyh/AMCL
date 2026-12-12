@@ -772,6 +772,57 @@ Check("maven-metadata.xml 版本解析",
         "<metadata><versioning><versions><version>1.0</version><version>1.1</version></versions></versioning></metadata>"))
     == "1.0,1.1");
 
+Console.WriteLine("== 17b. 加载器探测（读版本 JSON，不再只看目录名） ==");
+static JsonObject? VJ(string json) => JsonNode.Parse(json) as JsonObject;
+
+Check("Fabric：fabric-loader 坐标 → 版本",
+    LoaderDetector.FromJson(VJ("""
+{"mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient",
+ "libraries":[{"name":"net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7"},{"name":"net.fabricmc:fabric-loader:0.19.5"}]}
+""")) is { Kind: ModLoaderKind.Fabric, Version: "0.19.5" });
+Check("Quilt：quilt-loader 坐标 → 版本",
+    LoaderDetector.FromJson(VJ("""
+{"libraries":[{"name":"org.quiltmc:quilt-loader:0.27.1"}]}
+""")) is { Kind: ModLoaderKind.Quilt, Version: "0.27.1" });
+Check("Forge：fmlloader 给完整版本串（1.20.1-47.4.22）",
+    LoaderDetector.FromJson(VJ("""
+{"mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher",
+ "libraries":[{"name":"net.minecraftforge:fmlloader:1.20.1-47.4.22"},{"name":"net.minecraftforge:eventbus:6.2.33"}]}
+""")) is { Kind: ModLoaderKind.Forge, Version: "1.20.1-47.4.22" });
+Check("NeoForge：fancymodloader 坐标（同一 mainClass）不能判成 Forge",
+    LoaderDetector.FromJson(VJ("""
+{"mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher",
+ "libraries":[{"name":"net.neoforged.fancymodloader:loader:9.0.18"},{"name":"net.neoforged:accesstransformers:11.0.2"}]}
+""")) is { Kind: ModLoaderKind.NeoForge, Version: null });
+Check("NeoForge：新版坐标能读到版本号",
+    LoaderDetector.FromJson(VJ("""
+{"libraries":[{"name":"net.neoforged:neoforge:21.1.243:universal"}]}
+""")) is { Kind: ModLoaderKind.NeoForge, Version: "21.1.243" });
+Check("NeoForge 1.20.1 旧坐标 net.neoforged:forge",
+    LoaderDetector.FromJson(VJ("""
+{"libraries":[{"name":"net.neoforged:forge:1.20.1-47.1.106"}]}
+""")) is { Kind: ModLoaderKind.NeoForge, Version: "1.20.1-47.1.106" });
+Check("原版：只有 Mojang 库 → Vanilla",
+    !LoaderDetector.FromJson(VJ("""
+{"mainClass":"net.minecraft.client.main.Main","libraries":[{"name":"com.mojang:brigadier:1.1.8"}]}
+""")).IsModded);
+Check("整合包改名后也能认（目录名毫无线索）",
+    LoaderDetector.Detect(VJ("""
+{"libraries":[{"name":"net.neoforged.fancymodloader:loader:4.0.42"}]}
+"""), "零柒茶馆-07Tea") is { Kind: ModLoaderKind.NeoForge });
+Check("读不到 JSON 时退回按目录名猜（NeoForge 先于 Forge）",
+    LoaderDetector.Detect(null, "1.21.1-NeoForge_21.1.243") is { Kind: ModLoaderKind.NeoForge }
+    && LoaderDetector.Detect(null, "零柒茶馆-07Tea") is { Kind: ModLoaderKind.Vanilla });
+Check("合并版 JSON 缺 neoforge 坐标时，从目录名抠版本号",
+    LoaderDetector.Detect(VJ("""{"libraries":[{"name":"net.neoforged.fancymodloader:loader:9.0.18"}]}"""),
+        "1.21.1-NeoForge_21.1.243") is { Kind: ModLoaderKind.NeoForge, Version: "21.1.243" });
+Check("VersionFromName 各种命名",
+    LoaderDetector.VersionFromName("1.20.1-Forge_47.4.16") == "47.4.16"
+    && LoaderDetector.VersionFromName("1.20-Fabric_0.19.2") == "0.19.2"
+    && LoaderDetector.VersionFromName("26.3-NeoForge_26.3.0.118") == "26.3.0.118"
+    && LoaderDetector.VersionFromName("EaseCation") == null
+    && LoaderDetector.VersionFromName("BattleArmory TACZ") == null);
+
 Console.WriteLine("== 18. 安装器导出说明（Fabric / Quilt 附带用法） ==");
 var hint = ModLoaderInstaller.BuildCommandHint("fabric", "fabric-installer-1.1.2.jar", "1.20.1", "0.16.10");
 Check("说明里带 jar 名", hint.Contains("fabric-installer-1.1.2.jar"));

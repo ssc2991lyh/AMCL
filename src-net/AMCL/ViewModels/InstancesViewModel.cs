@@ -93,7 +93,10 @@ public partial class InstancesViewModel : ObservableObject
     {
         _allInstances = InstanceStore.Load(_services.BaseDir);
         // 指到现成 .minecraft 时，versions/ 里的版本要能看见（新增过才落盘）
-        if (ImportExistingVersions()) SaveInstances();
+        var dirty = ImportExistingVersions();
+        // 老实例（含整合包被改名的情况）按版本 JSON 补正加载器信息
+        if (RepairLoaderInfo()) dirty = true;
+        if (dirty) SaveInstances();
         JavaInstances.Clear();
         // 最近玩过的置顶（PCL/HSL 同款心智模型）；没玩过的按创建顺序垫底
         foreach (var (inst, _) in _allInstances
@@ -143,12 +146,15 @@ public partial class InstancesViewModel : ObservableObject
                                || Directory.Exists(Path.Combine(dir, "mods"))
                                || Directory.Exists(Path.Combine(dir, "saves"));
 
+                var detected = DetectLoader(id);
+
                 _allInstances.Add(new GameInstance
                 {
                     Name = id,
                     VersionId = id,
                     Kind = InstanceKind.Java,
-                    Loader = GuessLoader(id).Id(),
+                    Loader = detected.Kind.Id(),
+                    LoaderVersion = detected.Version,
                     MemoryMb = _services.Settings.DefaultMemoryMb,
                     GameDir = isolated ? dir : _services.BaseDir,
                 });
@@ -165,15 +171,49 @@ public partial class InstancesViewModel : ObservableObject
         return added > 0;
     }
 
-    /// <summary>按版本目录名猜加载器（NeoForge 必须先于 Forge 判断）。</summary>
-    private static ModLoaderKind GuessLoader(string versionId)
+    /// <summary>
+    /// 按版本 JSON 把「加载器 / 加载器版本」补正。
+    /// <para>场景：整合包的版本目录常被改名成 <c>EaseCation</c>、<c>零柒茶馆-07Tea</c> 这种，
+    /// 按名字猜一律是原版 → 列表没有加载器徽标、也拿不到「模组目录」。版本 JSON 里有
+    /// fabric-loader / fmlloader / net.neoforged 这些坐标，认得很准。</para>
+    /// <para>只补不覆盖：已经写对（比如本启动器自己装的）的原样留着。</para>
+    /// </summary>
+    /// <returns>是否有改动（有才需要落盘）。</returns>
+    private bool RepairLoaderInfo()
     {
-        var n = versionId.ToLowerInvariant();
-        if (n.Contains("neoforge")) return ModLoaderKind.NeoForge;
-        if (n.Contains("fabric")) return ModLoaderKind.Fabric;
-        if (n.Contains("quilt")) return ModLoaderKind.Quilt;
-        if (n.Contains("forge")) return ModLoaderKind.Forge;
-        return ModLoaderKind.Vanilla;
+        var changed = false;
+        foreach (var inst in _allInstances.Where(i => i.Kind == InstanceKind.Java))
+        {
+            var detected = DetectLoader(inst.VersionId);
+            if (!detected.IsModded) continue;
+
+            var kindId = detected.Kind.Id();
+            if (!string.Equals(inst.Loader, kindId, StringComparison.OrdinalIgnoreCase))
+            {
+                inst.Loader = kindId;
+                changed = true;
+            }
+            if (string.IsNullOrEmpty(inst.LoaderVersion) && !string.IsNullOrEmpty(detected.Version))
+            {
+                inst.LoaderVersion = detected.Version;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /// <summary>读 versions/&lt;id&gt;/&lt;id&gt;.json 判定加载器（读不到就按目录名猜）。</summary>
+    private DetectedLoader DetectLoader(string versionId)
+    {
+        try
+        {
+            return LoaderDetector.Detect(_services.Versions.LoadLocalVersionDetail(versionId), versionId);
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, $"实例加载器探测失败: {versionId}");
+            return LoaderDetector.GuessFromName(versionId);
+        }
     }
 
     [RelayCommand]
@@ -428,7 +468,7 @@ public partial class InstancesViewModel : ObservableObject
     private void OpenGameDir(InstanceItemViewModel? item)
     {
         if (item == null) return;
-        var dir = _services.GameDir(item.Model.Name);
+        var dir = _services.GameDirFor(item.Model);
         Directory.CreateDirectory(dir);
         try
         {
@@ -445,7 +485,7 @@ public partial class InstancesViewModel : ObservableObject
     private void OpenModsDir(InstanceItemViewModel? item)
     {
         if (item == null) return;
-        var dir = Path.Combine(_services.GameDir(item.Model.Name), "mods");
+        var dir = Path.Combine(_services.GameDirFor(item.Model), "mods");
         Directory.CreateDirectory(dir);
         try
         {

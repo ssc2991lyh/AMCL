@@ -97,6 +97,24 @@ public sealed class CoreServices
     /// <summary>游戏目录（实例存档所在）。</summary>
     public string GameDir(string instanceName) => Path.Combine(BaseDir, "games", instanceName);
 
+    /// <summary>
+    /// 实例实际使用的游戏目录。
+    /// <para>⚠️ 别再用 <see cref="GameDir(string)"/> 硬拼：从现成 .minecraft 导入的实例
+    /// 把 <c>GameDir</c> 写成了绝对路径（版本隔离的整合包 mods/saves 就在 <c>versions/&lt;id&gt;</c> 里），
+    /// 忽略这个字段会去 <c>games/&lt;名字&gt;</c> 找一个空目录 —— 表现为「模组页永远显示还没有模组」
+    /// （2026-12-12 哥哥指出）。</para>
+    /// </summary>
+    public string GameDirFor(GameInstance instance) =>
+        string.IsNullOrEmpty(instance.GameDir) ? GameDir(instance.Name) : instance.GameDir!;
+
+    /// <summary>按实例名找它的实际游戏目录（找不到实例则退回 games/&lt;name&gt;）。</summary>
+    public string GameDirFor(string instanceName)
+    {
+        var inst = InstanceStore.Load(BaseDir)
+            .FirstOrDefault(i => string.Equals(i.Name, instanceName, StringComparison.OrdinalIgnoreCase));
+        return inst == null ? GameDir(instanceName) : GameDirFor(inst);
+    }
+
     /// <summary>日志文件。</summary>
     public string RunLogFile => Path.Combine(BaseDir, "run.log");
 }
