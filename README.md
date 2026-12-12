@@ -1,13 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 5567fbd2e853fc52dbb1e165e87cd3d4_efef0225cd1111f1898e525400248c00
-    ReservedCode1: n+b1WDEDpUcHUgBUYuH5XKuTPZbLr4Xhqwn+X/NXRhjGZwwI1iGIJ4yDMd8021IYTnj4hQ+eG4MJMWjLVogRCdPpykGd9VbJyDGAOPE3NIlTvvtb5/UIBlP734JQZQffPNjoezj+DuG5xhV5aVtcE/KIqafPJ6yEGQvcrhwa4bTs8FwTf0m/NyiTKu0=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 5567fbd2e853fc52dbb1e165e87cd3d4_efef0225cd1111f1898e525400248c00
-    ReservedCode2: n+b1WDEDpUcHUgBUYuH5XKuTPZbLr4Xhqwn+X/NXRhjGZwwI1iGIJ4yDMd8021IYTnj4hQ+eG4MJMWjLVogRCdPpykGd9VbJyDGAOPE3NIlTvvtb5/UIBlP734JQZQffPNjoezj+DuG5xhV5aVtcE/KIqafPJ6yEGQvcrhwa4bTs8FwTf0m/NyiTKu0=
----
 
 # AMCL（All Minecraft Launcher）
 
