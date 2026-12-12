@@ -35,7 +35,10 @@ public static class MirrorManager
             .Replace("https://resources.download.minecraft.net/", MirrorRoot + "/assets/")
             .Replace("https://s3.amazonaws.com/Minecraft.Download/", MirrorRoot + "/")
             // Forge 官方 maven（installer + 补丁客户端 jar）：BMCLAPI /maven/ 会 302 到 CERNET 镜像，国内更快
-            .Replace("https://maven.minecraftforge.net/", MirrorRoot + "/maven/");
+            .Replace("https://maven.minecraftforge.net/", MirrorRoot + "/maven/")
+            // NeoForge 官方 maven：国内 DNS 被污染（解析到 31.13.x.x，连接直接超时）。
+            // BMCLAPI 的 /maven/ 是通用 maven 反代，实测能下到 neoforge installer jar
+            .Replace("https://maven.neoforged.net/releases/", MirrorRoot + "/maven/");
     }
 
     /// <summary>选择实际请求地址：镜像健康走镜像，否则直连官方；非官方地址原样返回。</summary>

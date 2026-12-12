@@ -1,17 +1,17 @@
 namespace AMCL.Core.ModLoaders;
 
 /// <summary>
-/// 元数据 GET（带 3 次重试）。
+/// 元数据 GET（默认 3 次重试）。
 /// 这些地址都是各加载器自己的 API / 镜像，不走 MirrorManager 的 Mojang 地址改写，
 /// 只有 maven 类地址才会被 ToMirror 改写——而改写发生在 DownloadManager 里，不在这一层。
 /// </summary>
 internal static class MetaHttp
 {
     /// <summary>拉文本；失败抛 IOException 并带上最后一次错误原因（UI 直接展示）。</summary>
-    public static async Task<string> GetStringAsync(string url, CancellationToken ct = default)
+    public static async Task<string> GetStringAsync(string url, CancellationToken ct = default, int attempts = 3)
     {
         Exception? last = null;
-        for (var attempt = 0; attempt < 3; attempt++)
+        for (var attempt = 0; attempt < Math.Max(1, attempts); attempt++)
         {
             try
             {
@@ -28,7 +28,8 @@ internal static class MetaHttp
             catch (Exception e)
             {
                 last = e;
-                if (attempt < 2) await Task.Delay(400 * (attempt + 1), ct).ConfigureAwait(false);
+                if (attempt < attempts - 1)
+                    await Task.Delay(400 * (attempt + 1), ct).ConfigureAwait(false);
             }
         }
         throw new IOException($"拉取失败: {url} -> {last?.Message}", last);

@@ -109,7 +109,8 @@ public partial class DownloadPageViewModel : ObservableObject
             ? "选一个版本直接创建实例；下载走 BMCLAPI 镜像，国内一般满速。"
             : IsCommunity
                 ? "从 Modrinth 搜索并下载，可直接落到某个实例的 mods / resourcepacks / shaderpacks。"
-                : LoaderCatalog.Hint(CategoryId);
+                : LoaderCatalog.Hint(CategoryId) +
+                  " 列表默认列「全部版本」，括号里是这一版适配的 MC 版本。";
 
         Versions.Clear();
         SelectedVersion = null;
@@ -141,12 +142,22 @@ public partial class DownloadPageViewModel : ObservableObject
 
     // ---------- Minecraft 版本串（加载器分类要选底座版本） ----------
 
+    /// <summary>「全部版本」哨兵：选中它就不按 MC 版本过滤，直接列加载器的完整目录。</summary>
+    public const string AllVersionsLabel = "全部版本";
+
     public ObservableCollection<string> GameVersions { get; } = new();
 
     [ObservableProperty] private string? _selectedGameVersion;
 
+    /// <summary>选中项转成真正的 MC 版本号；「全部版本」→ null（过滤条件一律省略）。</summary>
+    public string? SelectedGameVersionMc =>
+        string.IsNullOrEmpty(SelectedGameVersion) || SelectedGameVersion == AllVersionsLabel
+            ? null
+            : SelectedGameVersion;
+
     partial void OnSelectedGameVersionChanged(string? value)
     {
+        OnPropertyChanged(nameof(SelectedGameVersionMc));
         if (string.IsNullOrEmpty(value)) return;
         if (IsCommunity)
         {
@@ -222,6 +233,8 @@ public partial class DownloadPageViewModel : ObservableObject
             }
 
             GameVersions.Clear();
+            // 「全部版本」排第一并默认选中：用户不用先挑 MC 版本也能看到加载器的完整目录
+            GameVersions.Add(AllVersionsLabel);
             foreach (var v in usable.Where(v => v.Type == "release")
                          .OrderByDescending(v => v.Id,
                              Comparer<string>.Create((a, b) => VersionCompare.Compare(a, b)))
@@ -264,15 +277,8 @@ public partial class DownloadPageViewModel : ObservableObject
     {
         if (IsVanilla) { FilterVanilla(); return; }
 
-        var gameVersion = SelectedGameVersion;
-        if (LoaderCatalog.NeedsGameVersion(CategoryId) && string.IsNullOrEmpty(gameVersion))
-        {
-            Versions.Clear();
-            EmptyHint = "先选一个 Minecraft 版本";
-            OnPropertyChanged(nameof(HasVersions));
-            OnPropertyChanged(nameof(HasNoVersions));
-            return;
-        }
+        // 「全部版本」= 不按 MC 版本过滤，直接列加载器的完整目录（每条自带适配范围）
+        var gameVersion = SelectedGameVersionMc;
 
         IsLoadingVersions = true;
         EmptyHint = "";
@@ -280,11 +286,15 @@ public partial class DownloadPageViewModel : ObservableObject
         SelectedVersion = null;
         try
         {
-            var list = await LoaderCatalog.ListAsync(CategoryId, gameVersion ?? "", default);
+            var list = gameVersion == null
+                ? await LoaderCatalog.ListAllAsync(CategoryId, default)
+                : await LoaderCatalog.ListAsync(CategoryId, gameVersion, default);
             foreach (var item in list) Versions.Add(item);
             SelectedVersion = Versions.FirstOrDefault();
             EmptyHint = list.Count == 0
-                ? $"{LoaderCatalog.Display(CategoryId)} 没有适配 Minecraft {gameVersion} 的版本"
+                ? (gameVersion == null
+                    ? $"{LoaderCatalog.Display(CategoryId)} 没有可列出的版本"
+                    : $"{LoaderCatalog.Display(CategoryId)} 没有适配 Minecraft {gameVersion} 的版本")
                 : "";
         }
         catch (Exception ex)
@@ -317,6 +327,7 @@ public partial class DownloadPageViewModel : ObservableObject
             FilterVanilla();
             return Task.CompletedTask;
         }
+        LoaderCatalog.ClearCache();   // 手动刷新要真的重新联网，别又把缓存吐回来
         return LoadVersionsAsync();
     }
 
@@ -343,10 +354,14 @@ public partial class DownloadPageViewModel : ObservableObject
             {
                 try
                 {
+                    // 说明里要写「装哪个 MC 版本」：优先用这一条自己的适配范围（列表模式下
+                    // SelectedGameVersion 是「全部版本」，直接写进去会变成一句废话）
+                    var mcForHint = info.McRange is { Length: > 0 } r && r != "全版本"
+                        ? r
+                        : SelectedGameVersionMc ?? "（你的 MC 版本）";
                     var txt = Path.ChangeExtension(savePath, ".txt");
                     File.WriteAllText(txt, ModLoaderInstaller.BuildCommandHint(
-                        CategoryId, Path.GetFileName(savePath),
-                        SelectedGameVersion ?? "（你的 MC 版本）", info.Version));
+                        CategoryId, Path.GetFileName(savePath), mcForHint, info.Version));
                     msg += $"，同目录附了用法说明 {Path.GetFileName(txt)}";
                 }
                 catch { /* 说明写不进去不影响主流程 */ }
@@ -468,7 +483,7 @@ public partial class DownloadPageViewModel : ObservableObject
         {
             var type = SelectedType?.Id ?? "mod";
             var loader = SelectedLoader?.Id ?? "";
-            var gameVersion = SelectedGameVersion;
+            var gameVersion = SelectedGameVersionMc;
             var (hits, total) = await ModrinthClient.SearchAsync(
                 SearchText, type, gameVersion, loader, SelectedSort?.Id ?? "relevance",
                 offset: 0, limit: 20);
@@ -514,11 +529,12 @@ public partial class DownloadPageViewModel : ObservableObject
         try
         {
             var loader = SelectedLoader?.Id is { Length: > 0 } l && hit.ProjectType is "mod" or "modpack" ? l : null;
-            var files = await ModrinthClient.ListFilesAsync(hit.ProjectId, SelectedGameVersion, loader);
+            var files = await ModrinthClient.ListFilesAsync(hit.ProjectId, SelectedGameVersionMc, loader);
             if (files.Count == 0)
             {
                 StatusText = "";
-                ErrorRaised?.Invoke($"「{hit.Title}」没有适配 {SelectedGameVersion} / {loader ?? "任意加载器"} 的文件");
+                var scope = SelectedGameVersionMc is { Length: > 0 } gv ? gv : "任意版本";
+                ErrorRaised?.Invoke($"「{hit.Title}」没有适配 {scope} / {loader ?? "任意加载器"} 的文件");
                 return;
             }
 

@@ -53,6 +53,31 @@ if (args.Length >= 1 && args[0].Equals("msdevicecode", StringComparison.OrdinalI
     return 0;
 }
 
+// ---------- 0c. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- loaders <加载器id> [mc版本] ----------
+// UI 里「无法连接」只有一句弹窗，分不清是 DNS、TLS 还是解析问题。
+// 这条走的是和 UI 完全相同的 LoaderCatalog 链路，异常和耗时原样打出来。
+if (args.Length >= 2 && args[0].Equals("loaders", StringComparison.OrdinalIgnoreCase))
+{
+    var id = args[1];
+    var mc = args.Length >= 3 ? args[2] : "1.20.1";
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    try
+    {
+        var list = await LoaderCatalog.ListAsync(id, mc, default);
+        Console.WriteLine($"[OK] {id} {mc} -> {list.Count} 个版本  ({sw.ElapsedMilliseconds} ms)");
+        foreach (var v in list.Take(10))
+            Console.WriteLine($"     {v.Version,-16} {v.McRangeText,-20} {v.Note}  {v.DownloadUrl}");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[FAIL] {id} {mc}  ({sw.ElapsedMilliseconds} ms)  {ex.GetType().Name}: {ex.Message}");
+        for (var inner = ex.InnerException; inner != null; inner = inner.InnerException)
+            Console.WriteLine($"   INNER {inner.GetType().Name}: {inner.Message}");
+        Environment.ExitCode = 1;
+    }
+    return 0;
+}
+
 // ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- launch <实例名> ----------
 // 存在的意义：启动失败的现场只有 UI 里一句弹窗，GUI 又没法在沙箱里点。
 // 这条路径走的是和 UI 完全相同的 Core 链路（LaunchHelper），异常原样打出来。
@@ -705,6 +730,27 @@ Check("识别不了的返回 null", BaseVersionResolver.Resolve("my-custom-pack"
 Check("空串安全", BaseVersionResolver.Resolve("") == null);
 
 Console.WriteLine("== 17. 加载器目录（资源下载页的分类元数据） ==");
+Check("toMirror neoforge maven（DNS 被污染 → 走 BMCLAPI 通用 maven 反代）",
+    MirrorManager.ToMirror(
+        "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.80/neoforge-21.1.80-installer.jar")
+    == "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/21.1.80/neoforge-21.1.80-installer.jar");
+Check("NeoForge 版本号 → MC：1.x 时代（21.4.10/21.0.5/20.2.30）",
+    LoaderCatalog.McOfNeoForgeVersion("21.4.10") == "1.21.4"
+    && LoaderCatalog.McOfNeoForgeVersion("21.0.5") == "1.21"
+    && LoaderCatalog.McOfNeoForgeVersion("20.2.30") == "1.20.2");
+Check("NeoForge 版本号 → MC：26.x 年.月 版本号（四段，补丁 0 省略）",
+    LoaderCatalog.McOfNeoForgeVersion("26.4.0.19-beta") == "26.4"
+    && LoaderCatalog.McOfNeoForgeVersion("26.1.2.5") == "26.1.2"
+    && LoaderCatalog.McOfNeoForgeVersion("26.1.0.0-alpha.1+snapshot-1") == "26.1");
+Check("NeoForge 47.1.x 仍归 1.20.1", LoaderCatalog.McOfNeoForgeVersion("47.1.106") == "1.20.1");
+Check("NeoForge 底座反解同步（neoforge-26.4.0.19 → 26.4）",
+    BaseVersionResolver.Resolve("neoforge-26.4.0.19") == "26.4");
+Check("Fabric 底座反解适应新版本号（fabric-loader-0.20.1-26.4 → 26.4）",
+    BaseVersionResolver.Resolve("fabric-loader-0.20.1-26.4") == "26.4");
+Check("列表主标题 = 版本 (适配MC)",
+    new LoaderVersionInfo("0.20.1", null, null, false, "u", "f", "全版本").VersionText == "0.20.1 (全版本)"
+    && new LoaderVersionInfo("1.20.1-47.4.28", null, null, false, "u", "f", "1.20.1").VersionText == "1.20.1-47.4.28 (1.20.1)"
+    && new LoaderVersionInfo("x", null, null, false, "u", "f").VersionText == "x");
 Check("Forge 需要选 MC 版本", LoaderCatalog.NeedsGameVersion(LoaderCatalog.Forge));
 Check("Cleanroom 不需要选 MC 版本（只有 1.12.2 一条线）",
     !LoaderCatalog.NeedsGameVersion(LoaderCatalog.Cleanroom));

@@ -48,13 +48,8 @@ public static class BaseVersionResolver
     }
 
     /// <summary>
-    /// NeoForge 版本号 → MC 版本：21.1.80 → 1.21.1。
-    /// ⚠️ 1.20.1 是历史特例：NeoForge 当年沿用 Forge 的 47.1.x 编号。
+    /// NeoForge 版本号 → MC 版本：21.1.80 → 1.21.1，26.4.0.19 → 26.4。
+    /// 实际规则见 <see cref="LoaderCatalog.McOfNeoForgeVersion"/>（版本目录页也用它，别再维护两份）。
     /// </summary>
-    internal static string? NeoForgeToMc(string nfVersion)
-    {
-        if (nfVersion.StartsWith("47.1.", StringComparison.Ordinal)) return "1.20.1";
-        var parts = nfVersion.Split('.');
-        return parts.Length >= 2 ? $"1.{parts[0]}.{parts[1]}" : null;
-    }
+    internal static string? NeoForgeToMc(string nfVersion) => LoaderCatalog.McOfNeoForgeVersion(nfVersion);
 }

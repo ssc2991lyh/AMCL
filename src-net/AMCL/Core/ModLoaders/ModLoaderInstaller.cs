@@ -154,18 +154,13 @@ public static class ModLoaderInstaller
         }
         else
         {
-            string metaJson;
-            try
-            {
-                metaJson = await MetaHttp.GetStringAsync(ForgeClient.NeoForgeMetaUrl, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                throw new IOException(
-                    "NeoForge 版本源（maven.neoforged.net）连接失败——该域名在国内网络可能被 DNS 污染，" +
-                    "如需安装请配置代理 / WARP 后重试，或改用 Fabric / Quilt。", ex);
-            }
-            version = ForgeClient.ResolveNeoForgeVersion(metaJson, gameVersion);
+            // 走 LoaderCatalog：它内置了 BMCLAPI 镜像兜底（官方 maven.neoforged.net 国内被污染）
+            var list = await LoaderCatalog.ListAsync(LoaderCatalog.NeoForge, gameVersion, ct)
+                .ConfigureAwait(false);
+            var top = list.FirstOrDefault(v => !v.IsPreview) ?? list.FirstOrDefault()
+                      ?? throw new IOException(
+                          $"没有适配 Minecraft {gameVersion} 的 NeoForge 版本。");
+            version = top.Version;
         }
 
         return await RunInstallerAsync(services, ModLoaderKind.NeoForge, version,
