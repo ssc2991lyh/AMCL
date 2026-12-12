@@ -198,6 +198,8 @@ public partial class InstanceDetailViewModel : ObservableObject
         Section = item.Section;
         if (item.Section == DetailSection.Content) RefreshContent();
         if (item.Section == DetailSection.Overview) ReloadStats();
+        // 落到内容页就自动核对一次（模组查更新、资源包/光影补图标）
+        if (item.Section == DetailSection.Content) AutoEnrichIfNeeded();
     }
 
     // ==================== 概览：个性化 ====================
@@ -498,8 +500,31 @@ public partial class InstanceDetailViewModel : ObservableObject
 
     // ==================== 模组：联网查图标 / 查更新 / 升级 ====================
 
-    /// <summary>只有「模组」这一类能联网核对（资源包/光影/存档没有版本概念）。</summary>
+    /// <summary>只有「模组」这一类能判断版本升级。</summary>
     public bool AreaSupportsUpdate => CurrentArea == ContentArea.Mod;
+
+    /// <summary>
+    /// 这一类可以联网补信息（图标）：模组 / 资源包 / 光影。
+    /// <para>资源包大多自带 <c>pack.png</c>、光影包 zip 里根本没有图标文件，所以这两类也要联网补。</para>
+    /// </summary>
+    public bool AreaSupportsEnrich =>
+        CurrentArea is ContentArea.Mod or ContentArea.ResourcePack or ContentArea.ShaderPack;
+
+    /// <summary>本次打开页面已经自动核对过哪些类别（避免每次刷新都联网）。</summary>
+    private readonly HashSet<ContentArea> _enriched = new();
+
+    /// <summary>
+    /// 切到模组/资源包/光影页时<b>自动</b>跑一次联网核对（哥哥 2026-12-13 要求「自动执行」）。
+    /// <para>每类只自动跑一次：之后手点「刷新」不会再去联网，想重新核对按「联网核对」。</para>
+    /// </summary>
+    private void AutoEnrichIfNeeded()
+    {
+        if (IsCheckingMods || !AreaSupportsEnrich || Items.Count == 0) return;
+        if (!_enriched.Add(CurrentArea)) return;
+        Helpers.DebugLog.Write($"自动联网核对: area={CurrentArea} count={Items.Count}");
+        ModCheckStatus = $"正在自动核对 {Items.Count} 个{AreaShortLabel}…";
+        CheckModsCommand.Execute(null);
+    }
 
     /// <summary>
     /// 来源下拉。<b>默认自动</b>：Modrinth 按文件指纹精确匹配、版本判断可靠，所以永远先它；
@@ -544,16 +569,16 @@ public partial class InstanceDetailViewModel : ObservableObject
 
     /// <summary>
     /// 联网核对：拿图标 + 看有没有新版本。
-    /// <para>Modrinth 按 jar 的 SHA-1 精确匹配，匹配不到的再用名字搜一次（只补图标）；
-    /// CurseForge 只能按名字搜，需要 API Key。</para>
+    /// <para>模组：Modrinth 按 jar 的 SHA-1 精确匹配，匹配不到的再用名字搜一次，CurseForge 补漏；
+    /// 资源包 / 光影：只补图标和项目信息，不判版本（它们没有「加载器版本」这一说）。</para>
     /// </summary>
     [RelayCommand]
     private async Task CheckModsAsync()
     {
         if (IsCheckingMods) return;
-        if (CurrentArea != ContentArea.Mod)
+        if (!AreaSupportsEnrich)
         {
-            ModCheckStatus = "只有模组能联网核对。";
+            ModCheckStatus = "存档 / 截图 / 投影 / 服务器没有联网信息可核对。";
             return;
         }
 
@@ -565,12 +590,13 @@ public partial class InstanceDetailViewModel : ObservableObject
             .ToList();
         if (jars.Count == 0)
         {
-            ModCheckStatus = "这个实例还没有装模组。";
+            ModCheckStatus = $"这个实例还没有{AreaShortLabel}。";
             return;
         }
 
-        var useCurseForge = ModStationIndex == 2;
-        var useModrinthOnly = ModStationIndex == 1;
+        var isModArea = CurrentArea == ContentArea.Mod;
+        var useCurseForge = isModArea && ModStationIndex == 2;
+        var useModrinthOnly = isModArea && ModStationIndex == 1;
         // CurseForge 默认走公开镜像（匿名可用），设置里填的 Key 只是镜像挂了之后的备用直连
         var apiKey = _services.Settings.CurseForgeApiKey ?? "";
 
@@ -579,12 +605,17 @@ public partial class InstanceDetailViewModel : ObservableObject
         try
         {
             var progress = new Progress<string>(s => ModCheckStatus = s);
-            var mcVersion = ResolveMcVersion();
             List<ModUpdateInfo> results;
-            if (useCurseForge)
+            if (!isModArea)
+            {
+                // 资源包 / 光影：站上项目自带图标，直接按名字对过去就行
+                results = await ModUpdateService.CheckPackIconsAsync(
+                    jars, isShader: CurrentArea == ContentArea.ShaderPack, progress);
+            }
+            else if (useCurseForge)
             {
                 results = await ModUpdateService.CheckCurseForgeAsync(
-                    apiKey, jars, Instance.Loader, mcVersion, progress);
+                    apiKey, jars, Instance.Loader, ResolveMcVersion(), progress);
             }
             else if (useModrinthOnly)
             {
@@ -594,7 +625,7 @@ public partial class InstanceDetailViewModel : ObservableObject
             {
                 // 自动：Modrinth 优先，它的指纹匹配更准；没匹配上的再让 CurseForge 补
                 results = await ModUpdateService.CheckAutoAsync(
-                    apiKey, jars, Instance.Loader, mcVersion, progress);
+                    apiKey, jars, Instance.Loader, ResolveMcVersion(), progress);
             }
 
             var byPath = results
@@ -612,7 +643,7 @@ public partial class InstanceDetailViewModel : ObservableObject
 
                 // 图标：先看缓存，没有就下（失败就算了，不挡升级）
                 if (string.IsNullOrEmpty(info.IconUrl)) continue;
-                ModCheckStatus = $"下载图标 {row.DisplayTitle}…";
+                ModCheckStatus = $"下载图标 {row.PlainTitle}…";
                 var local = await ModIconCache.EnsureAsync(row.Item.CacheKey, info.IconUrl);
                 if (local == null) continue;
                 row.SetIconFromFile(local);
@@ -620,10 +651,11 @@ public partial class InstanceDetailViewModel : ObservableObject
             }
 
             var updatable = Items.Count(r => r.CanUpdate);
-            var stationText = useCurseForge ? "CurseForge"
-                : useModrinthOnly ? "Modrinth" : "Modrinth / CurseForge";
-            ModCheckStatus = $"核对完成：{matched} 个在 {stationText} 上找到，"
-                             + $"{withIcon} 个拿到图标，{updatable} 个可升级";
+            var summary = isModArea
+                ? $"核对完成：{matched} 个在 {(useCurseForge ? "CurseForge" : useModrinthOnly ? "Modrinth" : "Modrinth / CurseForge")} 上找到，" +
+                  $"{withIcon} 个拿到图标，{updatable} 个可升级"
+                : $"核对完成：{matched} 个在 Modrinth 上找到，{withIcon} 个拿到图标";
+            ModCheckStatus = summary;
             StatusText = ModCheckStatus;
             OnPropertyChanged(nameof(HasAnyUpdate));
             OnPropertyChanged(nameof(UpdateSummaryText));
@@ -708,7 +740,7 @@ public partial class InstanceDetailViewModel : ObservableObject
                 var row = rows[i];
                 var info = row.Update;
                 if (info == null || !info.CanUpdate) continue;
-                ModCheckStatus = $"升级 {i + 1}/{rows.Count}：{row.DisplayTitle}…";
+                ModCheckStatus = $"升级 {i + 1}/{rows.Count}：{row.PlainTitle}…";
                 try
                 {
                     await ModUpdateService.InstallUpdateAsync(info);
@@ -717,7 +749,7 @@ public partial class InstanceDetailViewModel : ObservableObject
                 catch (Exception ex)
                 {
                     Helpers.DebugLog.Write(ex, "模组升级失败 " + info.LocalFileName);
-                    fail.Add($"{row.DisplayTitle}：{ex.Message}");
+                    fail.Add($"{row.PlainTitle}：{ex.Message}");
                 }
             }
 

@@ -151,7 +151,7 @@ public sealed partial class InstanceDetailPage : Page
             Title = $"删除{info.ShortLabel}",
             Content = new TextBlock
             {
-                Text = $"确定删除「{row.DisplayTitle}」？\n\n{where}",
+                Text = $"确定删除「{row.PlainTitle}」？\n\n{where}",
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = "删除",

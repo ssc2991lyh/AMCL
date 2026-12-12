@@ -1346,6 +1346,36 @@ finally
     try { Directory.Delete(packRoot, true); } catch { }
 }
 
+Console.WriteLine("== 24. § 格式码按 MC 规则解析 ==");
+Check("颜色码：§a 生效",
+    McFormat.Parse("\u00A7a绿色") is [{ Color: "a", Text: "绿色" }]);
+Check("粗体后接颜色：颜色会清掉粗体（原版规则）",
+    McFormat.Parse("\u00A7l粗\u00A7a细") is [_, { Bold: false, Color: "a" }]);
+var resetSegs = McFormat.Parse("\u00A7l\u00A7f粗白\u00A7r普通");
+Check("§r 重置全部（且颜色码本身会清掉粗体——原版规则）",
+    resetSegs.Count == 2
+    && resetSegs[0].Color == "f" && !resetSegs[0].Bold
+    && !resetSegs[1].Bold && resetSegs[1].Color == null,
+    string.Join(" | ", resetSegs.Select(x => $"{x.Text}({x.Color},{(x.Bold ? "B" : "-")})")));
+Check("非法代码：§ 原样保留（原版行为）",
+    McFormat.Strip("\u00A7x不是码") == "\u00A7x不是码",
+    McFormat.Strip("\u00A7x不是码"));
+Check("结尾孤零零一个 §：当普通字符",
+    McFormat.Strip("结尾\u00A7") == "结尾\u00A7");
+Check("基岩版 RGB：§x§R§R§G§G§B§B",
+    McFormat.Parse("\u00A7x\u00A7F\u00A7F\u00A7A\u00A7A\u00A70\u00A70橙色")
+        is [{ ColorHex: "#FFAA00" }]);
+Check("Java 插件 RGB：§#FFAA00",
+    McFormat.Parse("\u00A7#FFAA00橙色") is [{ ColorHex: "#FFAA00" }]);
+var packNameSegs = McFormat.Parse("!!\u00A7r\u00A7f\u00A7l 〇五红显 05RD \u00A77- 2025-10-02 \u00A70");
+Check("真实资源包名：!! 后面是白色粗体，日期段是灰色",
+    packNameSegs.Count >= 3
+    && packNameSegs[1] is { Bold: true, Color: "f" }
+    && packNameSegs.Any(s => s.Color == "7"),
+    string.Join(" | ", packNameSegs.Select(s => $"{s.Text}({s.Color},{(s.Bold ? "B" : "-")})")));
+Check("无格式码就是一段普通文本",
+    McFormat.Parse("普通名字") is [{ Color: null, Bold: false, Text: "普通名字" }]);
+
 Console.WriteLine();
 Console.WriteLine(failed == 0 && skipped == 0
     ? "ALL SMOKE OK"

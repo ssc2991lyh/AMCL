@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="using:AMCL.ViewModels"
+    xmlns:helpers="using:AMCL.Helpers"
     mc:Ignorable="d">
 
     <!--
@@ -611,8 +612,7 @@
                                             </Border>
                                         </Grid>
                                         <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontSize="13"
-                                                       TextTrimming="CharacterEllipsis" />
+                                            <helpers:McTextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontSize="13" />
                                             <TextBlock Text="{x:Bind Subtitle}" FontSize="11" Opacity="0.5"
                                                        TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{x:Bind UpdateText, Mode=OneWay}" FontSize="11"

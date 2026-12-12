@@ -81,6 +81,9 @@ public sealed partial class ContentRow : ObservableObject
 
     public string DisplayTitle => string.IsNullOrWhiteSpace(ProjectTitle) ? Title : ProjectTitle!;
 
+    /// <summary>剥掉 § 格式码的纯文本（弹窗、状态栏这类不支持富文本的地方用）。</summary>
+    public string PlainTitle => McFormat.Strip(DisplayTitle);
+
     partial void OnProjectTitleChanged(string? value) => OnPropertyChanged(nameof(DisplayTitle));
 
     [ObservableProperty] private bool _hasUpdate;

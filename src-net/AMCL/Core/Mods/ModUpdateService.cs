@@ -185,11 +185,15 @@ public static class ModUpdateService
     // ==================== Modrinth ====================
 
     /// <summary>
-    /// Modrinth 批量核对。<paramref name="jars"/> 是 (jar 路径, 显示名)——显示名只给名字兜底搜索用。
+    /// Modrinth 批量核对。<paramref name="jars"/> 是 (文件路径, 搜索用名字)——名字只给兜底搜索用。
+    /// <para><paramref name="checkUpdates"/> = false 时只补图标/项目信息，不查最新版本
+    /// （资源包、光影包没有「加载器版本」这一说，只需要图）。</para>
+    /// <para><paramref name="projectType"/> 决定兜底搜索的项目类型：mod / resourcepack / shader。</para>
     /// </summary>
     public static async Task<List<ModUpdateInfo>> CheckModrinthAsync(
         IReadOnlyList<(string Path, string Name)> jars, string? loader,
-        IProgress<string>? progress = null, CancellationToken ct = default)
+        IProgress<string>? progress = null, CancellationToken ct = default,
+        bool checkUpdates = true, string projectType = "mod")
     {
         var result = new List<ModUpdateInfo>();
         var targets = jars.Take(MaxCheck).ToList();
@@ -238,9 +242,9 @@ public static class ModUpdateService
                 foreach (var kv in o) current[kv.Key] = kv.Value?.DeepClone();
         }
 
-        // 2. 最新版本
+        // 2. 最新版本（只补图标的调用跳过：资源包/光影没有加载器版本这一说）
         var latest = new JsonObject();
-        if (current.Count > 0)
+        if (checkUpdates && current.Count > 0)
         {
             progress?.Report("查询是否有新版本…");
             foreach (var chunk in Chunk(current.Select(kv => kv.Key).ToList(), 100))
@@ -312,6 +316,19 @@ public static class ModUpdateService
                 : cur.Str("name") ?? localName;
             var iconUrl = projects.TryGetValue(pid, out var inf2) ? inf2.Icon : null;
 
+            if (!checkUpdates)
+            {
+                // 只补图标：不判断版本，也不要给出「已是最新」这种会误导的结论
+                result.Add(new ModUpdateInfo
+                {
+                    LocalPath = jar.Path, LocalFileName = localName, Station = ModStation.Modrinth,
+                    ProjectId = pid, ProjectTitle = title, IconUrl = iconUrl,
+                    CurrentVersion = cur.Str("version_number") ?? cur.Str("name"),
+                    Note = "只补图标（不判断版本）",
+                });
+                continue;
+            }
+
             var info2 = BuildModrinthUpdate(jar.Path, localName, pid, title, iconUrl, cur, latest[sha1] as JsonObject);
             result.Add(info2);
         }
@@ -320,7 +337,7 @@ public static class ModUpdateService
         var unmatched = result.Where(r => !r.Matched && r.Note == "Modrinth 上没有这个文件").ToList();
         if (unmatched.Count > 0)
         {
-            progress?.Report($"用名字给 {unmatched.Count} 个未匹配的模组补图标…");
+            progress?.Report($"用名字给 {unmatched.Count} 个未匹配的条目补图标…");
             var nameByPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var t in targets) nameByPath[t.Path] = t.Name;
 
@@ -331,16 +348,16 @@ public static class ModUpdateService
                 done++;
                 progress?.Report($"按名字匹配图标 {done}/{unmatched.Count}…");
 
-                // 先用文件名猜的关键词（英文 mod id 命中率高），不行再用 mods.toml 里的显示名（可能是中文）
+                // 先用文件名猜的关键词（英文 mod id 命中率高），不行再用显示名（可能是中文）
                 var query = GuessQueryName(miss.LocalFileName);
                 var found = query.Length >= 2
-                    ? await TrySearchModrinthByNameAsync(query, ct).ConfigureAwait(false)
+                    ? await TrySearchModrinthByNameAsync(query, projectType, ct).ConfigureAwait(false)
                     : null;
                 if (found == null && nameByPath.TryGetValue(miss.LocalPath, out var display)
                                   && !string.IsNullOrWhiteSpace(display)
                                   && Normalize(display) != Normalize(query))
                 {
-                    found = await TrySearchModrinthByNameAsync(display, ct).ConfigureAwait(false);
+                    found = await TrySearchModrinthByNameAsync(display, projectType, ct).ConfigureAwait(false);
                 }
                 if (found == null) continue;
                 var index = result.IndexOf(miss);
@@ -421,12 +438,12 @@ public static class ModUpdateService
 
     /// <summary>按名字搜一次，返回「名字确实像」的第一个项目（只用来补图标）。</summary>
     private static async Task<(string Id, string Title, string? Icon)?> TrySearchModrinthByNameAsync(
-        string name, CancellationToken ct)
+        string name, string projectType, CancellationToken ct)
     {
         try
         {
             var q = Uri.EscapeDataString(name);
-            var facets = Uri.EscapeDataString("[[\"project_type:mod\"]]");
+            var facets = Uri.EscapeDataString($"[[\"project_type:{projectType}\"]]");
             var json = await GetAsync(
                 $"{ModrinthBase}/search?query={q}&facets={facets}&limit=5", ct).ConfigureAwait(false);
             if (JsonNode.Parse(json) is not JsonObject root) return null;
@@ -446,8 +463,20 @@ public static class ModUpdateService
         return null;
     }
 
-    // ==================== CurseForge ====================
+    // ==================== 资源包 / 光影包：只补图标 ====================
 
+    /// <summary>
+    /// 资源包 / 光影包联网补图标与项目信息（<b>不判断版本</b>）。
+    /// <para>光影包的 zip 里根本没有图标文件（实测 BSL 只有 <c>shaders/tex/*.png</c>），
+    /// 资源包虽然大多带 <c>pack.png</c> 但常有缺的——这两类只能靠站上的项目图标兜底。</para>
+    /// </summary>
+    public static Task<List<ModUpdateInfo>> CheckPackIconsAsync(
+        IReadOnlyList<(string Path, string Name)> files, bool isShader,
+        IProgress<string>? progress = null, CancellationToken ct = default)
+        => CheckModrinthAsync(files, null, progress, ct,
+            checkUpdates: false, projectType: isShader ? "shader" : "resourcepack");
+
+    // ==================== CurseForge ====================
     /// <summary>
     /// CurseForge 批量核对。<b>不需要 API Key</b>：请求走公开镜像（匿名），
     /// 设置里填了 Key 只是镜像挂了之后的备用直连。

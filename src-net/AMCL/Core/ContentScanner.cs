@@ -107,7 +107,9 @@ public static class ContentScanner
                 // 资源包 / 光影：用**文件名**当标题——它们的 description 大多只是作者署名
                 //（「By 零雾〇五Fogg05 优先级：1」这种），35 个包会撞成一片，认不出谁是谁。
                 var isMod = kind == ContentKind.Mod;
-                var title = isMod ? Clean(m.DisplayName) : Clean(m.FileName);
+                // ⚠️ 标题保留**原始文本**（含 § 格式码），交给 McTextBlock 按游戏规则渲染；
+                // Name / Subtitle 是给弹窗和纯文本场景用的，才剥码
+                var title = isMod ? m.DisplayName : m.FileName;
                 var subtitle = isMod
                     ? Clean(m.Subtitle)
                     : BuildPackSubtitle(Clean(m.Name), m.Version, m.SizeBytes);
@@ -139,7 +141,7 @@ public static class ContentScanner
             {
                 var name = Clean(System.IO.Path.GetFileName(d));
                 if (name.StartsWith('.')) continue; // .DS_Store 之类
-                var levelName = Clean(Nbt.ReadLevelName(System.IO.Path.Combine(d, "level.dat")));
+                var levelName = Nbt.ReadLevelName(System.IO.Path.Combine(d, "level.dat"));
                 var icon = System.IO.Path.Combine(d, "icon.png");
                 var modified = SafeTime(d);
                 list.Add(new ContentItem

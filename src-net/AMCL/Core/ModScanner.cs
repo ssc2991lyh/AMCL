@@ -312,22 +312,12 @@ public static class ModScanner
         }
     }
 
-    /// <summary>去掉 <c>§r</c> / <c>§l</c> / <c>§0</c> 这类两字符格式码。</summary>
-    internal static string StripFormatCodes(string text)
-    {
-        if (text.IndexOf('§') < 0) return text;
-        var sb = new StringBuilder(text.Length);
-        for (var i = 0; i < text.Length; i++)
-        {
-            if (text[i] == '§' && i + 1 < text.Length)
-            {
-                i++; // 跳过格式符本身
-                continue;
-            }
-            sb.Append(text[i]);
-        }
-        return sb.ToString();
-    }
+    /// <summary>
+    /// 去掉 <c>§r</c> / <c>§l</c> / <c>§0</c> 这类格式码。
+    /// <para>规则在 <see cref="McFormat"/> 里（含 RGB 写法与非法代码的处理），这里只做转发，
+    /// 别在别处再写一份「砍两个字符」的简化版。</para>
+    /// </summary>
+    internal static string StripFormatCodes(string text) => McFormat.Strip(text);
 
     /// <summary>
     /// 极简 TOML 抽取：只认 <c>[[mods]]</c> 段里的 modId / displayName / version / logoFile / description。
