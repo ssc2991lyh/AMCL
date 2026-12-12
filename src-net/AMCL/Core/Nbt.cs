@@ -4,12 +4,17 @@ using System.Text;
 namespace AMCL.Core;
 
 /// <summary>
-/// 极简 NBT 读取器——只够读 <c>servers.dat</c>（GZip 压缩的根 Compound）和
-/// <c>saves/&lt;世界&gt;/level.dat</c>（取 Data.LevelName），不做写入、不管全部标签语义。
+/// 极简 NBT 读取器——够读 <c>servers.dat</c>（服务器列表）和
+/// <c>saves/&lt;世界&gt;/level.dat</c>（取 Data.LevelName），不做写入。
 /// <para>返回值用 <c>Dictionary&lt;string, object?&gt;</c>（Compound）、
 /// <c>List&lt;object?&gt;</c>（List）、byte/short/int/long/float/double/string（标量）。
-/// 数组类标签（ByteArray/IntArray/LongArray）直接跳过内容只保留长度为 0 的空数组，
-/// 本启动器用不到，跳过还省内存。</para>
+/// 数组类标签（ByteArray/IntArray/LongArray）跳过内容不进结果——图标、地图数据动辄几十 KB，
+/// 启动器用不到，跳过还省内存。</para>
+/// <para>⚠️ <b>NBT 是大端字节序</b>，而 BinaryReader 全是小端——名字长度 <c>0x0007</c>
+/// 用 ReadUInt16 读会变成 0x0700，整个文件直接错位（2026-12-13 哥哥的 servers.dat
+/// 实测「服务器列表全空」就是这么来的）。所以所有多字节读取都自己拼。</para>
+/// <para>⚠️ GZip 与裸 NBT 都要认：老版本的 servers.dat / level.dat 是 gzip 的，
+/// 但 MC 26.x 写出来的 servers.dat 是<b>未压缩</b>的（头两个字节就是 0x0A 0x00）。</para>
 /// </summary>
 public static class Nbt
 {
@@ -21,7 +26,7 @@ public static class Nbt
             if (!File.Exists(path)) return null;
             using var fs = File.OpenRead(path);
             using var buffered = new BufferedStream(fs);
-            // 1F 8B = GZip 魔数；servers.dat / level.dat 都是压缩过的，但留个裸 NBT 兜底
+            // 1F 8B = GZip 魔数；不是就走裸 NBT（MC 26.x 的 servers.dat 是未压缩的）
             Stream stream = buffered;
             var b1 = buffered.ReadByte();
             var b2 = buffered.ReadByte();
@@ -31,8 +36,10 @@ public static class Nbt
             using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
             return ReadRoot(reader);
         }
-        catch
+        catch (Exception ex)
         {
+            // 静默吞掉会让「服务器列表是空的」变成悬案——至少把原因记下来
+            Helpers.DebugLog.Write(ex, "Nbt.TryReadFile(" + path + ")");
             return null;
         }
     }
@@ -60,42 +67,59 @@ public static class Nbt
     private static object? ReadPayload(BinaryReader r, byte type) => type switch
     {
         1 => r.ReadByte(),                                     // Byte
-        2 => r.ReadInt16(),                                    // Short
-        3 => r.ReadInt32(),                                    // Int
-        4 => r.ReadInt64(),                                    // Long
-        5 => r.ReadSingle(),                                   // Float
-        6 => r.ReadDouble(),                                   // Double
-        7 => Skip(r, r.ReadInt32()),                           // ByteArray
+        2 => ReadInt16Be(r),                                   // Short
+        3 => ReadInt32Be(r),                                   // Int
+        4 => ReadInt64Be(r),                                   // Long
+        5 => BitConverter.Int32BitsToSingle(ReadInt32Be(r)),   // Float
+        6 => BitConverter.Int64BitsToDouble(ReadInt64Be(r)),   // Double
+        7 => Skip(r, ReadInt32Be(r)),                          // ByteArray
         8 => ReadString(r),                                    // String
         9 => ReadList(r),                                      // List
         10 => ReadCompound(r),                                 // Compound
-        11 => Skip(r, r.ReadInt32() * 4),                      // IntArray
-        12 => Skip(r, r.ReadInt32() * 8),                      // LongArray
+        11 => Skip(r, ReadInt32Be(r) * 4),                     // IntArray
+        12 => Skip(r, ReadInt32Be(r) * 8),                     // LongArray
         _ => throw new InvalidDataException("未知 NBT 标签: " + type),
     };
 
     private static List<object?> ReadList(BinaryReader r)
     {
         var itemType = r.ReadByte();
-        var count = r.ReadInt32();
+        var count = ReadInt32Be(r);
+        if (count < 0) throw new InvalidDataException("NBT List 长度为负: " + count);
         var list = new List<object?>(Math.Clamp(count, 0, 4096));
         for (var i = 0; i < count; i++) list.Add(itemType == 0 ? null : ReadPayload(r, itemType));
         return list;
     }
 
-    private static byte[] Skip(BinaryReader r, int count)
+    /// <summary>跳过数组内容。长度异常（超过文件剩余量）直接抛，别静默吞出个错位流。</summary>
+    private static byte[] Skip(BinaryReader r, long count)
     {
         if (count <= 0) return Array.Empty<byte>();
-        return r.ReadBytes(count);
+        var bytes = r.ReadBytes((int)Math.Min(count, int.MaxValue));
+        if (bytes.Length < count) throw new InvalidDataException("NBT 数组越界: 要 " + count + " 只剩 " + bytes.Length);
+        return bytes;
     }
 
-    /// <summary>NBT 字符串是「2 字节长度 + UTF8」。</summary>
+    /// <summary>NBT 字符串是「2 字节大端长度 + UTF8」。</summary>
     private static string ReadString(BinaryReader r)
     {
-        var len = r.ReadUInt16();
+        var len = (r.ReadByte() << 8) | r.ReadByte();
         if (len == 0) return "";
         var bytes = r.ReadBytes(len);
+        if (bytes.Length < len) throw new InvalidDataException("NBT 字符串越界");
         return Encoding.UTF8.GetString(bytes);
+    }
+
+    private static short ReadInt16Be(BinaryReader r) => (short)((r.ReadByte() << 8) | r.ReadByte());
+
+    private static int ReadInt32Be(BinaryReader r) =>
+        (r.ReadByte() << 24) | (r.ReadByte() << 16) | (r.ReadByte() << 8) | r.ReadByte();
+
+    private static long ReadInt64Be(BinaryReader r)
+    {
+        var hi = ReadInt32Be(r);
+        var lo = ReadInt32Be(r);
+        return ((long)hi << 32) | (uint)lo;
     }
 
     // ---------- 业务便捷方法 ----------

@@ -157,6 +157,41 @@ if (args.Length >= 2 && args[0].Equals("msearch", StringComparison.OrdinalIgnore
     return 0;
 }
 
+// ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- nbt <文件路径> ----------
+// 直接喂一个 .dat 给 Nbt 读取器，看根里有哪些键、servers 列表有几条——
+// 「服务器列表空空」这类问题用它当场定位（文件在、解析挂、还是键名不对）。
+if (args.Length >= 2 && args[0].Equals("nbt", StringComparison.OrdinalIgnoreCase))
+{
+    var path = args[1];
+    Console.WriteLine($"[file] {path} exists={File.Exists(path)} size={(File.Exists(path) ? new FileInfo(path).Length : 0)}");
+    var root = Nbt.TryReadFile(path);
+    if (root == null)
+    {
+        Console.WriteLine("[FAIL] Nbt.TryReadFile 返回 null（解析失败）");
+        return 0;
+    }
+    Console.WriteLine($"[ok] 根键：{string.Join(", ", root.Keys)}");
+    // 顺手验证 level.dat 的 Data.LevelName（存档列表的标题来源）
+    if (root.TryGetValue("Data", out var dataObj) && dataObj is Dictionary<string, object?> dataMap
+        && dataMap.TryGetValue("LevelName", out var levelNameObj))
+        Console.WriteLine($"[LevelName] {levelNameObj}");
+    if (root.TryGetValue("servers", out var sv) && sv is List<object> list)
+    {
+        Console.WriteLine($"[servers] {list.Count} 条");
+        foreach (var item in list)
+        {
+            if (item is Dictionary<string, object?> d)
+                Console.WriteLine($"   name={d.GetValueOrDefault("name")} ip={d.GetValueOrDefault("ip")} " +
+                                  $"keys={string.Join(",", d.Keys.Take(8))}");
+        }
+    }
+    else
+    {
+        Console.WriteLine($"[warn] 没有 servers 列表（实际类型：{root.GetValueOrDefault("servers")?.GetType().Name ?? "null"}）");
+    }
+    return 0;
+}
+
 // ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- modmeta <mods目录> ----------
 // 看「jar 自带的元数据能读到什么」：modId / logoFile / 图标条目是否存在。
 // 这条直接决定模组列表能不能离线出图标、联网能不能搜准。
@@ -1021,38 +1056,46 @@ try
     Check("存档：标记成文件夹条目", saves.Count == 1 && saves[0].IsFolder);
 
     // servers.dat：手工拼一份最小 NBT（根 Compound → servers 列表 → 一个服务器）
-    static byte[] NbtServersDat()
+    // ⚠️ 手写 NBT 必须是**大端**（BinaryWriter 默认小端，之前夹具写的小端 + 读取器也读小端，
+    // 两个错抵消了测试照样绿，真实文件一来就露馅）。gzip / 裸 NBT 两种都要覆盖。
+    static byte[] NbtServersDat(bool gzip)
     {
-        using var ms = new MemoryStream();
-        using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
-        using (var w = new BinaryWriter(gz, Encoding.UTF8, leaveOpen: true))
+        static void Str(MemoryStream ms, string s)
         {
-            static void Str(BinaryWriter w, string s)
-            {
-                var b = Encoding.UTF8.GetBytes(s);
-                w.Write((ushort)b.Length);
-                w.Write(b);
-            }
-            static void Key(BinaryWriter w, byte type, string name)
-            {
-                w.Write(type);
-                var b = Encoding.UTF8.GetBytes(name);
-                w.Write((ushort)b.Length);
-                w.Write(b);
-            }
-            w.Write((byte)10); Str(w, "");            // 根 Compound
-            Key(w, 9, "servers");                     // List<Compound>
-            w.Write((byte)10);                        // 元素类型
-            w.Write(1);                               // 元素个数
-            Key(w, 8, "name"); Str(w, "零柒之界");
-            Key(w, 8, "ip"); Str(w, "frp-ten.com:55849");
-            w.Write((byte)0);                         // 元素 Compound 结束
-            w.Write((byte)0);                         // 根 Compound 结束
+            var b = Encoding.UTF8.GetBytes(s);
+            ms.WriteByte((byte)(b.Length >> 8));
+            ms.WriteByte((byte)(b.Length & 0xFF));
+            ms.Write(b);
         }
-        return ms.ToArray();
+        static void Key(MemoryStream ms, byte type, string name)
+        {
+            ms.WriteByte(type);
+            Str(ms, name);
+        }
+
+        var ms = new MemoryStream();
+        ms.WriteByte(10); Str(ms, "");                // 根 Compound
+        Key(ms, 9, "servers");                        // List<Compound>
+        ms.WriteByte(10);                             // 元素类型
+        ms.Write([(byte)0, (byte)0, (byte)0, (byte)1]);// 元素个数 = 1（大端）
+        Key(ms, 8, "name"); Str(ms, "零柒之界");
+        Key(ms, 8, "ip"); Str(ms, "frp-ten.com:55849");
+        ms.WriteByte(0);                              // 元素 Compound 结束
+        ms.WriteByte(0);                              // 根 Compound 结束
+
+        var raw = ms.ToArray();
+        if (!gzip) return raw;
+        using var gz = new MemoryStream();
+        using (var gzs = new GZipStream(gz, CompressionLevel.Optimal, leaveOpen: true)) gzs.Write(raw);
+        return gz.ToArray();
     }
 
-    File.WriteAllBytes(Path.Combine(smokeRoot, "servers.dat"), NbtServersDat());
+    File.WriteAllBytes(Path.Combine(smokeRoot, "servers.dat"), NbtServersDat(gzip: true));
+    // MC 26.x 写的是未压缩的裸 NBT（头两个字节就是 0x0A 0x00），单独盖一份验证
+    var rawServersPath = Path.Combine(smokeRoot, "servers_raw.dat");
+    File.WriteAllBytes(rawServersPath, NbtServersDat(gzip: false));
+    Check("Nbt：裸（未压缩）NBT 也能读（MC 26.x 的 servers.dat 就是这样）",
+        Nbt.TryReadFile(rawServersPath)?["servers"] is List<object> rawList && rawList.Count == 1);
     var servers = ContentScanner.Scan(smokeRoot, ContentArea.Server);
     Check("服务器：从 servers.dat 读出一条", servers.Count == 1, "count=" + servers.Count);
     Check("服务器：名字和地址都对",
