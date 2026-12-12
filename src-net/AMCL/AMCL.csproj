@@ -49,6 +49,14 @@
     <EmbeddedResource Include="Assets\AppIcon.ico" LogicalName="AMCL.Assets.AppIcon.ico" />
   </ItemGroup>
 
+  <!-- 分类图标 / 实例图标：同样走内嵌，运行时由 Helpers.AssetImages 解码成 BitmapImage。
+       默认 LogicalName 即 AMCL.Assets.<目录>.<文件>，别再手写 LogicalName 免得不一致。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\CategoryIcons\*.png" />
+    <EmbeddedResource Include="Assets\InstanceIcons\Default\*.png" />
+    <EmbeddedResource Include="Assets\InstanceIcons\Presets\*.png" />
+  </ItemGroup>
+
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>

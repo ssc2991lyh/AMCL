@@ -24,6 +24,13 @@ public sealed partial class DownloadPage : Page
 {
     public DownloadPageViewModel VM { get; }
 
+    /// <summary>
+    /// 左栏分类图标（XAML 里 <c>{x:Bind CategoryIcon('forge')}</c> 函数绑定）。
+    /// 内嵌 PNG，见 <see cref="Helpers.AssetImages"/>；LiteLoader 没有素材，仍用字体图标。
+    /// </summary>
+    public Microsoft.UI.Xaml.Media.ImageSource? CategoryIcon(string id)
+        => Helpers.AssetImages.Category(id);
+
     public DownloadPage()
     {
         VM = new DownloadPageViewModel(App.Services, App.InstancesVM);

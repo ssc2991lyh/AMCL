@@ -139,6 +139,8 @@ public sealed partial class MainWindow : Window
             "download" => typeof(DownloadPage),
             // 二级页：从版本列表点进来，一次选好加载器再安装（导航栏没有对应项）
             "versioninstall" => typeof(VersionInstallPage),
+            // 二级页：实例文件夹管理（实例管理页的「>」进来）
+            "gameroots" => typeof(GameFoldersPage),
             _ => typeof(InstancesPage),
         };
 
@@ -149,8 +151,10 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // 从实例详情回到实例列表：用后退而不是再压一页，避免导航栈越堆越深
-        if (type == typeof(InstancesPage) && ContentFrame.CurrentSourcePageType == typeof(InstanceDetailPage)
+        // 从二级页（实例详情 / 文件夹管理）回到实例列表：用后退而不是再压一页，避免导航栈越堆越深
+        if (type == typeof(InstancesPage)
+            && ContentFrame.CurrentSourcePageType is { } cur
+            && (cur == typeof(InstanceDetailPage) || cur == typeof(GameFoldersPage))
             && ContentFrame.CanGoBack)
         {
             ContentFrame.GoBack();

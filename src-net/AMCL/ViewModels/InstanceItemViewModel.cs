@@ -16,8 +16,7 @@ public partial class InstanceItemViewModel : ObservableObject
     {
         Model = model;
 
-        // 默认图标：按加载器配色 + 两三个字符，一眼分开原版 / Fabric / NeoForge。
-        // 不挂素材文件（单文件发布没 Assets 目录），纯色块最省事也最稳。
+        // 兜底色块：只在图标素材缺失时才会被看到（按加载器配色 + 两三个字符）。
         var kind = ModLoaderKinds.Parse(model.Loader);
         IconLabel = kind switch
         {
@@ -36,8 +35,8 @@ public partial class InstanceItemViewModel : ObservableObject
             _ => ColorHelper.FromArgb(255, 90, 107, 124),
         });
 
-        // 自定义图标：路径失效（文件被删/被搬走）就当没有，回落默认色块，
-        // 不能让一个坏路径把整张卡片搞崩。
+        // 默认图标：优先用内嵌的加载器官方 logo（原版 / Forge / NeoForge / Fabric / Quilt），
+        // 素材缺失才回落「色块 + 两三个字符」，保证不会出现一张空白卡片。
         if (!string.IsNullOrWhiteSpace(model.IconPath) && File.Exists(model.IconPath!))
         {
             try
@@ -49,6 +48,7 @@ public partial class InstanceItemViewModel : ObservableObject
                 Helpers.DebugLog.Write(ex, "实例图标加载");
             }
         }
+        IconSource ??= Helpers.AssetImages.LoaderDefault(model.Loader);
     }
 
     public string Name => Model.Name;

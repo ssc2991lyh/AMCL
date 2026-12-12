@@ -107,8 +107,13 @@
                     <StackPanel Spacing="8">
                         <TextBlock Text="加载器版本" Style="{StaticResource CardTitleStyle}" />
                         <StackPanel Orientation="Horizontal" Spacing="10">
+                            <!-- ⚠️ DisplayMemberPath 不能省：ItemsSource 是 LoaderVersionInfo 记录，
+                                 不给显示路径时下拉里会直接打出 "LoaderVersionInfo { Version = ..., Build = ,
+                                 Note = 稳定版, IsPreview = False, DownloadUrl = https://... }" 整串
+                                 （2026-12-12 实测，用户截图整个下拉膨成十几行）。 -->
                             <ComboBox x:Name="VersionCombo" MinWidth="260"
                                       PlaceholderText="选择加载器版本"
+                                      DisplayMemberPath="Version"
                                       SelectionChanged="VersionCombo_SelectionChanged" />
                             <Button Content="重试" Padding="12,4" FontSize="13"
                                     VerticalAlignment="Center"

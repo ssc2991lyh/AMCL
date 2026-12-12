@@ -62,11 +62,14 @@
           实例文件夹条。
           原来是「已登录：xxx（外置登录）+ 切换账户」——哥哥 2026-11-13 标注：
           「不要这个，改成实例文件夹选择」。账户信息在主页头像卡片和账户管理页都有，这里不重复。
+          2026-12-12 哥哥又标注：「改成可以添加的下拉框，可以添加文件夹，以便多文件夹管理」+
+          「改成一个进入单界面的按钮 belike >，然后添加新页面」——所以这里只剩
+          下拉框（最后一行是「＋ 添加文件夹…」）和一个「>」角标按钮，详细管理去 GameFoldersPage。
         -->
-        <Border Grid.Row="1" Padding="14,10" CornerRadius="8"
+        <Border Grid.Row="1" Padding="14,8" CornerRadius="8"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <Grid ColumnSpacing="12">
+            <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -77,20 +80,53 @@
                 <FontIcon Grid.Column="0" Glyph="&#xE8B7;" FontSize="15" Opacity="0.55"
                           VerticalAlignment="Center" />
 
-                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                     <TextBlock Text="实例文件夹" FontSize="11" Opacity="0.5" />
-                    <TextBlock Text="{x:Bind VM.GameRootText}" FontSize="12.5"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTipService.ToolTip="{x:Bind VM.GameRootText}" />
+                    <ComboBox x:Name="RootCombo" HorizontalAlignment="Stretch" MinWidth="300"
+                              SelectionChanged="RootCombo_SelectionChanged"
+                              ToolTipService.ToolTip="下拉切换文件夹；选「添加文件夹…」可以把别的目录加进列表">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:GameFolderOption">
+                                <Grid ColumnSpacing="8" MinHeight="26">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Grid.Column="0" Glyph="{x:Bind Glyph}" FontSize="13"
+                                              Opacity="0.6" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="12.5"
+                                               VerticalAlignment="Center" />
+                                    <Border Grid.Column="2" VerticalAlignment="Center"
+                                            Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                            CornerRadius="4" Padding="5,0"
+                                            Visibility="{x:Bind IsBadgeVisible}">
+                                        <TextBlock Text="使用中" FontSize="10" Foreground="White" />
+                                    </Border>
+                                    <TextBlock Grid.Column="3" Text="{x:Bind Detail}" FontSize="11.5"
+                                               Opacity="0.5" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock x:Name="SwitchedHint" FontSize="11" Visibility="Collapsed"
+                               Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                               TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
                 <Button Grid.Column="2" Content="打开" Click="OpenGameRoot_Click"
                         Style="{StaticResource CardGhostButtonStyle}"
-                        ToolTipService.ToolTip="在资源管理器里打开这个文件夹" />
+                        VerticalAlignment="Center"
+                        ToolTipService.ToolTip="在资源管理器里打开当前文件夹" />
 
-                <Button Grid.Column="3" Content="选择文件夹…" Click="ChooseGameRoot_Click"
+                <Button Grid.Column="3" Click="ManageGameFolders_Click" Padding="9,6"
+                        VerticalAlignment="Center"
                         Style="{StaticResource CardGhostButtonStyle}"
-                        ToolTipService.ToolTip="换一个文件夹作为实例 / 版本 / 资源的存放位置（重启后生效）" />
+                        ToolTipService.ToolTip="进入实例文件夹管理页（添加 / 切换 / 移除）">
+                    <FontIcon Glyph="&#xE76C;" FontSize="13" />
+                </Button>
             </Grid>
         </Border>
 
@@ -124,19 +160,24 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <!-- 实例图标：设了自定义图就显示图，否则按加载器配色的默认色块 -->
-                                <Border Grid.Column="0" Width="44" Height="44" CornerRadius="8"
-                                        Background="{x:Bind IconBackground}"
-                                        VerticalAlignment="Center">
-                                    <Grid>
-                                        <Image Source="{x:Bind IconSource}" Stretch="UniformToFill"
-                                               Visibility="{x:Bind HasIcon}"/>
-                                        <TextBlock Text="{x:Bind IconLabel}" FontSize="13"
-                                                   FontWeight="SemiBold" Foreground="White"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                   Visibility="{x:Bind ShowDefaultIcon}"/>
-                                    </Grid>
-                                </Border>
+                                <!--
+                                  实例图标：**直接摆 PNG 本身**，不垫底板、不加圆角、不裁切
+                                  （哥哥 2026-12-12：「这个不要有后面的背景，直接单个 PNG 就可以了」）。
+                                  PNG 素材本身就是透明底 + 自带圆角的方块图，垫色块只会露出多余底色；
+                                  Uniform 而不是 UniformToFill，否则图会被裁边。
+                                  只有素材彻底缺失时才退回按加载器配色的文字色块（兜底，正常看不到）。
+                                -->
+                                <Grid Grid.Column="0" Width="44" Height="44"
+                                      VerticalAlignment="Center">
+                                    <Border CornerRadius="8" Background="{x:Bind IconBackground}"
+                                            Visibility="{x:Bind ShowDefaultIcon}" />
+                                    <Image Source="{x:Bind IconSource}" Stretch="Uniform"
+                                           Visibility="{x:Bind HasIcon}" />
+                                    <TextBlock Text="{x:Bind IconLabel}" FontSize="13"
+                                               FontWeight="SemiBold" Foreground="White"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{x:Bind ShowDefaultIcon}" />
+                                </Grid>
 
                                 <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal" Spacing="8">

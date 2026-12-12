@@ -12,6 +12,9 @@ public sealed partial class InstancesPage : Page
 {
     public InstancesViewModel VM => App.InstancesVM;
 
+    /// <summary>重铺下拉框时挡住 SelectionChanged，防止「设置 ItemsSource → 选中项被打回 null → 又触发切换」。</summary>
+    private bool _syncingRootCombo;
+
     public InstancesPage()
     {
         InitializeComponent();
@@ -37,6 +40,7 @@ public sealed partial class InstancesPage : Page
     {
         // 别的页面（版本安装 / 实例详情）可能增删过实例：进页面一律以磁盘为准重读
         VM.RefreshInstances();
+        ReloadRootCombo();
         await VM.LoadManifestCommand.ExecuteAsync(null);
         RestoreSelection();
     }
@@ -61,101 +65,85 @@ public sealed partial class InstancesPage : Page
     }
 
     /// <summary>在资源管理器里打开当前实例文件夹。</summary>
-    private async void OpenGameRoot_Click(object sender, RoutedEventArgs e)
+    private void OpenGameRoot_Click(object sender, RoutedEventArgs e)
+        => Helpers.GameFolderActions.OpenInExplorer(App.Services.BaseDir);
+
+    /// <summary>「>」角标：进实例文件夹管理页。</summary>
+    private void ManageGameFolders_Click(object sender, RoutedEventArgs e)
+        => App.MainWindow?.RootFrame.Navigate(typeof(GameFoldersPage));
+
+    /// <summary>
+    /// 重铺下拉框。约定：
+    /// 第一项＝默认目录，其后按添加顺序，最后一项＝「＋ 添加文件夹…」。
+    /// ⚠️ 重铺过程中会把 SelectedItem 打回 null 再选回来，会触发 SelectionChanged，
+    /// 全靠 <see cref="_syncingRootCombo"/> 挡住，否则会自己弹自己在递归里打转。
+    /// </summary>
+    private void ReloadRootCombo()
     {
-        var dir = App.Services.BaseDir;
+        _syncingRootCombo = true;
         try
         {
-            Directory.CreateDirectory(dir);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir)
-            {
-                UseShellExecute = true,
-            });
+            // 已选中 = 记档里的那个（切完立刻变），使用中 = 本进程真正在用的（重启才变）
+            var active = Core.GameRoot.Resolve();
+            var running = App.Services.BaseDir;
+            var options = new System.Collections.Generic.List<GameFolderOption>();
+            foreach (var p in Core.GameRoot.List())
+                options.Add(GameFolderOption.ForRoot(p, Core.GameRoot.Default, active, running));
+            options.Add(GameFolderOption.AddRow());
+
+            RootCombo.ItemsSource = options;
+            RootCombo.SelectedItem = options.FirstOrDefault(o => o.IsActive) ?? options[0];
+
+            // 切过还没重启：在标题旁点一句，避免用户以为切换失效
+            SwitchedHint.Visibility = Core.GameRoot.Same(active, running)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            SwitchedHint.Text = $"已切到「{active}」，重启后生效";
         }
         catch (Exception ex)
         {
-            await ShowMessage("打开失败", ex.Message, "知道了");
+            Helpers.DebugLog.Write(ex, "InstancesPage.ReloadRootCombo");
+        }
+        finally
+        {
+            _syncingRootCombo = false;
         }
     }
 
     /// <summary>
-    /// 换一个实例文件夹（其实就是换数据根：versions / assets / instances.json 都跟着走）。
-    /// ⚠️ CoreServices 的各个组件都在构造时吃死了 BaseDir，运行期换会一半新一半旧，
-    /// 所以这里只记路径、提示重启，并提供「立即重启」。
+    /// 下拉框选中：
+    /// ①「添加文件夹…」→ 退回原选中项再弹选择框；
+    /// ② 已在用的那个 → 忽略（切到自己没有意义）；
+    /// ③ 其他 → 切根，提示重启（CoreServices 构造时就吃死了 BaseDir，运行期换会一半新一半旧）。
     /// </summary>
-    private async void ChooseGameRoot_Click(object sender, RoutedEventArgs e)
+    private async void RootCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        string? picked;
-        try
+        if (_syncingRootCombo) return;
+        if (RootCombo.SelectedItem is not GameFolderOption opt) return;
+
+        if (opt.IsAdd)
         {
-            var picker = new Windows.Storage.Pickers.FolderPicker
+            // 先把选中态还原，否则下拉框会一直显示「添加文件夹…」，看着像已经是当前目录
+            ReloadRootCombo();
+            var picked = await Helpers.GameFolderActions.PickAsync();
+            if (string.IsNullOrEmpty(picked)) return;
+
+            var added = Core.GameRoot.Add(picked);
+            ReloadRootCombo();
+            if (added)
             {
-                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder,
-            };
-            picker.FileTypeFilter.Add("*");
-
-            // unpackaged 应用必须给 picker 挂窗口句柄，否则 COM 直接抛
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-
-            var folder = await picker.PickSingleFolderAsync();
-            // 玩家嘴里的「Minecraft 文件夹」通常是外层（D:\Minecraft，里面有 .minecraft 和 PCL2.exe），
-            // 真正的 versions/libraries/assets 在 .minecraft 里。选到外层就自动下沉一层。
-            picked = folder is null ? null : Core.GameRoot.Normalize(folder.Path);
-        }
-        catch (Exception ex)
-        {
-            await ShowMessage("选择失败", ex.Message, "知道了");
+                await ShowMessage("已加入列表",
+                    $"「{picked}」已经加进实例文件夹列表。\n\n" +
+                    "在下拉框里选中它就能切过去（切换需要重启 AMCL 才生效）。\n" +
+                    "点右边的「>」可以进管理页查看、打开或移除。",
+                    "知道了");
+            }
             return;
         }
 
-        if (string.IsNullOrEmpty(picked)) return; // 用户取消
-        if (string.Equals(picked!.TrimEnd('\\'), App.Services.BaseDir.TrimEnd('\\'),
-                StringComparison.OrdinalIgnoreCase))
-            return; // 选的还是原来那个
-
-        Core.GameRoot.Remember(picked);
-        Helpers.DebugLog.Write($"实例文件夹切换: {App.Services.BaseDir} -> {picked}");
-
-        var dialog = new ContentDialog
-        {
-            Title = "实例文件夹已切换",
-            Content = new TextBlock
-            {
-                Text = $"新文件夹：\n{picked}\n\n重启 AMCL 后生效。" +
-                       "\n（当前窗口里的列表还是旧文件夹的内容，重启会把新文件夹里的实例读出来。）" +
-                       "\n\n账号、设置、Java 列表不受影响，它们固定存在 %APPDATA%\\AMCL。",
-                TextWrapping = TextWrapping.Wrap,
-            },
-            PrimaryButtonText = "立即重启",
-            CloseButtonText = "稍后",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot,
-        };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary) RestartApp();
+        if (opt.IsActive) return;
+        await Helpers.GameFolderActions.SwitchAsync(XamlRoot, opt.Path);
     }
-
-    private static void RestartApp()
-    {
-        try
-        {
-            var exe = Environment.ProcessPath;
-            if (!string.IsNullOrEmpty(exe))
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
-                {
-                    UseShellExecute = true,
-                });
-            }
-        }
-        catch
-        {
-            // 拉不起来就只关自己，用户手动再开
-        }
-        Microsoft.UI.Xaml.Application.Current.Exit();
-    }
-
-    // picker 挂窗口句柄走 WinRT.Interop.InitializeWithWindow（老式 COM 强转在 CsWinRT 下必抛）
 
     /// <summary>
     /// 从触发控件反查列表项。卡片里的按钮与菜单项用 Tag 绑实例名
