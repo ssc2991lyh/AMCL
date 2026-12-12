@@ -34,6 +34,10 @@
     <EmbeddedResource Include="../../AMCL/Assets/authlib-injector.jar">
       <LogicalName>AMCL.Assets.authlib-injector.jar</LogicalName>
     </EmbeddedResource>
+    <!-- 默认服务器图标：ModIconCache.DefaultServerIcon 会从本程序集里抽（冒烟里也验一下） -->
+    <EmbeddedResource Include="../../AMCL/Assets/DefaultServer.png">
+      <LogicalName>AMCL.Assets.DefaultServer.png</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

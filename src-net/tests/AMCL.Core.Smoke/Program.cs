@@ -1080,6 +1080,8 @@ try
         ms.Write([(byte)0, (byte)0, (byte)0, (byte)1]);// 元素个数 = 1（大端）
         Key(ms, 8, "name"); Str(ms, "零柒之界");
         Key(ms, 8, "ip"); Str(ms, "frp-ten.com:55849");
+        // 服务器图标：servers.dat 里存的是 base64（PNG 字节）
+        Key(ms, 8, "icon"); Str(ms, Convert.ToBase64String([0x89, 0x50, 0x4E, 0x47]));
         ms.WriteByte(0);                              // 元素 Compound 结束
         ms.WriteByte(0);                              // 根 Compound 结束
 
@@ -1101,6 +1103,20 @@ try
     Check("服务器：名字和地址都对",
         servers.Count == 1 && servers[0].Title == "零柒之界"
         && servers[0].Subtitle == "frp-ten.com:55849");
+    Check("服务器：servers.dat 里的 base64 图标被解码成文件",
+        servers.Count == 1 && servers[0].IconFile != null
+        && File.Exists(servers[0].IconFile) && new FileInfo(servers[0].IconFile!).Length == 4);
+
+    var defaultIcon = ModIconCache.DefaultServerIcon;
+    Check("内置默认服务器图标能抽出来（没图标的服务器兜底用）",
+        defaultIcon.Length > 0 && File.Exists(defaultIcon) && new FileInfo(defaultIcon).Length > 1000);
+    Check("base64 带数据前缀也能解（data:image/png;base64,...）",
+        ModIconCache.EnsureFromBase64("smoke|b64prefix", "data:image/png;base64,"
+            + Convert.ToBase64String([1, 2, 3])) != null);
+    Check("base64 坏数据返回 null（回落默认图标）",
+        ModIconCache.EnsureFromBase64("smoke|b64bad", "这不是base64!!") == null);
+    Check("空图标返回 null",
+        ModIconCache.EnsureFromBase64("smoke|b64empty", "") == null);
 
     Check("Nbt：不是 NBT 的文件返回 null",
         Nbt.TryReadFile(Path.Combine(smokeRoot, "mods", "broken.jar")) == null);

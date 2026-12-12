@@ -47,6 +47,8 @@
        AppWindow.SetIcon("Assets/AppIcon.ico") 会静默失败（窗口左上角空白方块）。 -->
   <ItemGroup>
     <EmbeddedResource Include="Assets\AppIcon.ico" LogicalName="AMCL.Assets.AppIcon.ico" />
+    <!-- MC 多人游戏菜单那张默认服务器图标：servers.dat 里没存图标的服务器兜底用 -->
+    <EmbeddedResource Include="Assets\DefaultServer.png" LogicalName="AMCL.Assets.DefaultServer.png" />
   </ItemGroup>
 
   <!-- 分类图标 / 实例图标：同样走内嵌，运行时由 Helpers.AssetImages 解码成 BitmapImage。

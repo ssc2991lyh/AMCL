@@ -109,4 +109,67 @@ public static class ModIconCache
             return null;
         }
     }
+
+    /// <summary>
+    /// 服务器图标：servers.dat 里存的 base64（就是 PNG 的字节），解码落缓存。
+    /// <para>PCL 的做法一致（ImageLoaderHelper.SetServerLogoAsync → 解 base64）。</para>
+    /// </summary>
+    public static string? EnsureFromBase64(string key, string? base64)
+    {
+        var hit = TryGet(key);
+        if (hit != null) return hit;
+        if (string.IsNullOrWhiteSpace(base64)) return null;
+
+        try
+        {
+            // 可能带 data URI 前缀（"data:image/png;base64,..."），剥掉
+            var payload = base64.Contains(',')
+                ? base64[(base64.IndexOf(',') + 1)..]
+                : base64;
+            var bytes = Convert.FromBase64String(payload);
+            if (bytes.Length == 0) return null;
+
+            Directory.CreateDirectory(RootDir);
+            var dest = PathFor(key, ".png");
+            File.WriteAllBytes(dest, bytes);
+            return dest;
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "ModIconCache.EnsureFromBase64(" + key + ")");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 内置的默认服务器图标（MC 多人游戏菜单那张草山图，PCL 也内置了同一张）。
+    /// 服务器没设图标 / base64 解不出来时兜底——总比一个空洞好看。
+    /// </summary>
+    public static string DefaultServerIcon
+    {
+        get
+        {
+            var dest = Path.Combine(RootDir, "default-server.png");
+            if (File.Exists(dest)) return dest;
+            try
+            {
+                using var stream = typeof(ModIconCache).Assembly
+                    .GetManifestResourceStream("AMCL.Assets.DefaultServer.png");
+                if (stream == null)
+                {
+                    Helpers.DebugLog.Write("默认服务器图标资源缺失（AMCL.Assets.DefaultServer.png）");
+                    return "";
+                }
+                Directory.CreateDirectory(RootDir);
+                using var file = File.Create(dest);
+                stream.CopyTo(file);
+                return dest;
+            }
+            catch (Exception ex)
+            {
+                Helpers.DebugLog.Write(ex, "ModIconCache.DefaultServerIcon");
+                return "";
+            }
+        }
+    }
 }

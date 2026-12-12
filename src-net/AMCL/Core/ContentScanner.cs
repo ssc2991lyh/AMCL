@@ -1,3 +1,5 @@
+using AMCL.Core.Mods;
+
 namespace AMCL.Core;
 
 /// <summary>
@@ -210,17 +212,25 @@ public static class ContentScanner
         foreach (var entry in servers)
         {
             if (entry is not Dictionary<string, object?> server) continue;
-            var name = Clean(server.TryGetValue("name", out var n) ? n as string : null);
+            // ⚠️ 名字保留原始文本（服务器名常带 §a§l 配色，交给 McTextBlock 按游戏规则渲染）
+            var name = server.TryGetValue("name", out var n) ? n as string : null;
             var ip = server.TryGetValue("ip", out var i) ? i as string : null;
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(ip)) continue;
 
             var title = string.IsNullOrWhiteSpace(name) ? ip! : name!;
+            var iconBase64 = server.TryGetValue("icon", out var ic) ? ic as string : null;
+            var cacheKey = "servers|" + (ip ?? "") + "|" + (name ?? "");
             list.Add(new ContentItem
             {
                 Path = dat,
-                Name = title,
+                Name = ModScanner.StripFormatCodes(title),
                 Title = title,
                 Subtitle = string.IsNullOrWhiteSpace(ip) ? "(没有地址)" : ip!,
+                // 图标 = servers.dat 里的 base64 → 解码落缓存；没有就回落到内置的默认服务器图标
+                //（就是 MC 多人游戏菜单里那张草山图，PCL 也是这么兜底的）
+                IconFile = ModIconCache.EnsureFromBase64(cacheKey, iconBase64)
+                           ?? ModIconCache.DefaultServerIcon,
+                CacheKey = cacheKey,
             });
         }
         return list;
