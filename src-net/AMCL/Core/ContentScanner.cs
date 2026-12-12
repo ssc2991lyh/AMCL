@@ -32,6 +32,18 @@ public sealed class ContentItem
     /// <summary>可选的缩略图文件（截图的图片本身 / 存档目录里的 icon.png）。</summary>
     public string? IconFile { get; set; }
 
+    /// <summary>
+    /// 跨会话稳定的键（模组用 modId，其他用文件名）。图标缓存按它存——
+    /// 用文件名当键会在升级换名后丢图标，模组 id 不随文件名变。
+    /// </summary>
+    public string CacheKey { get; init; } = "";
+
+    /// <summary>模组的 modId（fabric.mod.json / mods.toml 里的 id），联网搜索用它最准。</summary>
+    public string? ModId { get; init; }
+
+    /// <summary>jar 里那张 mod 图标的 zip 条目名（有就能离线出图，不用联网）。</summary>
+    public string? LogoEntry { get; init; }
+
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? Name : Title;
 
     /// <summary>x:Bind 直接绑它给「已禁用」角标用（Enabled 取反）。</summary>
@@ -101,6 +113,10 @@ public static class ContentScanner
                     Enabled = m.Enabled,
                     SizeBytes = m.SizeBytes,
                     Modified = SafeTime(m.FilePath),
+                    // 图标缓存的键：modId 比文件名稳（升级换版本号后文件名会变）
+                    CacheKey = "mod|" + (string.IsNullOrWhiteSpace(m.ModId) ? m.FileName : m.ModId),
+                    ModId = m.ModId,
+                    LogoEntry = m.LogoEntry,
                 });
             }
             return list;
@@ -127,6 +143,7 @@ public static class ContentScanner
                     IsFolder = true,
                     Modified = modified,
                     IconFile = File.Exists(icon) ? icon : null,
+                    CacheKey = "save|" + name,
                 });
             }
             list.Sort((a, b) => b.Modified.CompareTo(a.Modified));
@@ -158,6 +175,7 @@ public static class ContentScanner
                 SizeBytes = size,
                 Modified = modified,
                 IconFile = area == ContentArea.Screenshot ? p : null,
+                CacheKey = ContentAreas.Slug(area) + "|" + fileName,
             });
         }
         list.Sort((a, b) => b.Modified.CompareTo(a.Modified));

@@ -33,6 +33,9 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _backgroundStatus = "默认渐变";
 
     /// <summary>保存后的提示文案。</summary>
+    /// <summary>CurseForge 官方 API Key（空 = 只用 Modrinth）。</summary>
+    [ObservableProperty] private string _curseForgeApiKey = "";
+
     [ObservableProperty] private string _saveHint = "";
 
     public SettingsViewModel(CoreServices services)
@@ -43,6 +46,7 @@ public partial class SettingsViewModel : ObservableObject
         _minimizeOnLaunch = services.Settings.MinimizeOnLaunch;
         _serverAddress = services.Settings.ServerAddress;
         _customJvmArgs = services.Settings.CustomJvmArgs;
+        _curseForgeApiKey = services.Settings.CurseForgeApiKey;
         _backgroundStatus = string.IsNullOrEmpty(services.Settings.BackgroundImagePath)
             ? "默认渐变"
             : "自定义背景图";
@@ -95,6 +99,7 @@ public partial class SettingsViewModel : ObservableObject
         _services.Settings.MinimizeOnLaunch = MinimizeOnLaunch;
         _services.Settings.ServerAddress = (ServerAddress ?? "").Trim();
         _services.Settings.CustomJvmArgs = (CustomJvmArgs ?? "").Trim();
+        _services.Settings.CurseForgeApiKey = (CurseForgeApiKey ?? "").Trim();
         _services.ApplySettings();
         SaveHint = $"已保存（{DateTime.Now:HH:mm:ss}）";
     }

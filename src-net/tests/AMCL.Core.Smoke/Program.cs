@@ -78,6 +78,116 @@ if (args.Length >= 2 && args[0].Equals("loaders", StringComparison.OrdinalIgnore
     return 0;
 }
 
+// ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- modupdate <mods目录> [loader] [key] ----------
+// 「联网查图标 / 查更新」在 UI 里只有一行状态，出问题看不出是哪一步。
+// 这条走和实例详情页完全相同的 ModUpdateService 链路，逐条打印匹配结果。
+if (args.Length >= 2 && args[0].Equals("modupdate", StringComparison.OrdinalIgnoreCase))
+{
+    var dir = args[1];
+    var loader = args.Length >= 3 ? args[2] : "neoforge";
+    var key = args.Length >= 4 ? args[3] : "";
+    var jars = Directory.Exists(dir)
+        ? Directory.EnumerateFiles(dir)
+            .Where(p => p.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
+                        || p.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase))
+            .Select(p => (p, Path.GetFileNameWithoutExtension(p).Replace(".disabled", "")))
+            .ToList()
+        : new List<(string, string)>();
+    Console.WriteLine($"[dir] {dir} -> {jars.Count} 个 jar  loader={loader}");
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    try
+    {
+        var progress = new Progress<string>(s => Console.WriteLine("  .. " + s));
+        var list = string.IsNullOrWhiteSpace(key)
+            ? await ModUpdateService.CheckModrinthAsync(jars, loader, progress)
+            : await ModUpdateService.CheckCurseForgeAsync(key, jars, loader, null, progress);
+        Console.WriteLine($"[OK] {list.Count} 条结果 ({sw.ElapsedMilliseconds} ms)");
+        foreach (var i in list)
+            Console.WriteLine($"     {(i.Matched ? "MATCH" : "  -  ")} {i.LocalFileName,-46} " +
+                              $"{i.StateText,-40} icon={(i.IconUrl == null ? "无" : "有")} " +
+                              $"{(i.CanUpdate ? "UP→" + i.LatestFileName : "")}");
+        Console.WriteLine($"[stat] 匹配 {list.Count(i => i.Matched)} / 有图标 {list.Count(i => i.IconUrl != null)} / 可升级 {list.Count(i => i.CanUpdate)}");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[FAIL] {ex.GetType().Name}: {ex.Message}");
+        for (var inner = ex.InnerException; inner != null; inner = inner.InnerException)
+            Console.WriteLine($"   INNER {inner.GetType().Name}: {inner.Message}");
+        Environment.ExitCode = 1;
+    }
+    return 0;
+}
+
+// ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- msearch <关键词> ----------
+// 名字兜底搜索单独探一次（管道里失败会被 try/catch 吞掉，只剩一句「没找到」）。
+if (args.Length >= 2 && args[0].Equals("msearch", StringComparison.OrdinalIgnoreCase))
+{
+    var q = args[1];
+    Console.WriteLine($"[guess] {ModUpdateService.GuessQueryName(q + ".jar")}");
+    var url = "https://api.modrinth.com/v2/search?query=" + Uri.EscapeDataString(q)
+              + "&facets=" + Uri.EscapeDataString("[[\"project_type:mod\"]]") + "&limit=5";
+    Console.WriteLine($"[url] {url}");
+    try
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var resp = await Net.Client.GetAsync(url, cts.Token);
+        var text = await resp.Content.ReadAsStringAsync(cts.Token);
+        Console.WriteLine($"[http] {(int)resp.StatusCode}");
+        if (JsonNode.Parse(text) is JsonObject root)
+        {
+            Console.WriteLine($"[total] {root.Long("total_hits")}");
+            foreach (var h in root.Arr("hits"))
+            {
+                var title = h.Str("title") ?? "";
+                Console.WriteLine($"   {title,-40} match={ModUpdateService.NameMatches(q, title)} " +
+                                  $"icon={(h.Str("icon_url") == null ? "无" : "有")}");
+            }
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[FAIL] {ex.GetType().Name}: {ex.Message}");
+    }
+    return 0;
+}
+
+// ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- modmeta <mods目录> ----------
+// 看「jar 自带的元数据能读到什么」：modId / logoFile / 图标条目是否存在。
+// 这条直接决定模组列表能不能离线出图标、联网能不能搜准。
+if (args.Length >= 2 && args[0].Equals("modmeta", StringComparison.OrdinalIgnoreCase))
+{
+    var dir = args[1];
+    var entries = Directory.Exists(dir)
+        ? ModScanner.Scan(dir, ContentKind.Mod)
+        : new List<ModEntry>();
+    Console.WriteLine($"[dir] {dir} -> {entries.Count} 个 jar");
+    var withId = 0;
+    var withLogo = 0;
+    var logoMissing = 0;
+    foreach (var e in entries)
+    {
+        var ok = e.LogoEntry == null ? "  -  " : "LOGO ";
+        if (e.ModId != null) withId++;
+        if (e.LogoEntry != null) withLogo++;
+        // 条目名写对了但 jar 里没有这张图，也算白搭
+        var exists = true;
+        if (e.LogoEntry != null)
+        {
+            try
+            {
+                using var zip = System.IO.Compression.ZipFile.OpenRead(e.FilePath);
+                exists = zip.GetEntry(e.LogoEntry) != null;
+            }
+            catch { exists = false; }
+            if (!exists) logoMissing++;
+        }
+        Console.WriteLine($"  {ok}{(exists ? "y" : "n")} id={e.ModId ?? "(无)",-28} " +
+                          $"logo={e.LogoEntry ?? "(无)",-34} {Path.GetFileName(e.FilePath)}");
+    }
+    Console.WriteLine($"[stat] {entries.Count} 个：有 modId {withId}，有 logoFile {withLogo}，logoFile 指向不存在的图 {logoMissing}");
+    return 0;
+}
+
 // ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- launch <实例名> ----------
 // 存在的意义：启动失败的现场只有 UI 里一句弹窗，GUI 又没法在沙箱里点。
 // 这条路径走的是和 UI 完全相同的 Core 链路（LaunchHelper），异常原样打出来。
@@ -946,6 +1056,165 @@ try
 finally
 {
     try { Directory.Delete(smokeRoot, true); } catch { /* 临时目录删不掉不影响结论 */ }
+}
+
+Console.WriteLine("== 21. 模组联网（名字匹配 / 指纹 / 替换规则） ==");
+Check("名字归一化只留字母数字",
+    ModUpdateService.Normalize("CorgiLib-NeoForge-1.21.1") == "corgilibneoforge1211");
+Check("同名算匹配", ModUpdateService.NameMatches("CorgiLib", "CorgiLib"));
+Check("词级别匹配：JEI vs Just Enough Items (JEI)",
+    ModUpdateService.NameMatches("jei", "Just Enough Items (JEI)"));
+Check("词级别不误伤：a 不能匹配任何带 a 的词",
+    !ModUpdateService.NameMatches("a", "Create"));
+Check("子串算匹配（模组文件名 vs 项目名）",
+    ModUpdateService.NameMatches("GlitchCore", "GlitchCore NeoForge"));
+Check("完全不相干的不算匹配", !ModUpdateService.NameMatches("Sodium", "Create"));
+Check("太短的名字不做子串匹配（避免误配）",
+    !ModUpdateService.NameMatches("abc", "abcdefg"));
+Check("空名字永远不匹配", !ModUpdateService.NameMatches(null, "Create"));
+Check(".disabled 去掉后再比",
+    ModUpdateService.StripDisabled("create-1.2.jar.disabled") == "create-1.2.jar"
+    && ModUpdateService.StripDisabled("create-1.2.jar") == "create-1.2.jar");
+
+var tmpJar = Path.Combine(Path.GetTempPath(), "amcl-sha1-" + Guid.NewGuid().ToString("N")[..8] + ".jar");
+try
+{
+    File.WriteAllText(tmpJar, "hello mod");
+    // sha1("hello mod") = 需要现算，这里只校验长度/格式 + 同内容稳定
+    var a = ModUpdateService.Sha1Of(tmpJar);
+    var b = ModUpdateService.Sha1Of(tmpJar);
+    Check("SHA-1 是 40 位小写十六进制且稳定",
+        a.Length == 40 && a == b && a.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')));
+    // 空文件的 SHA-1 是固定值，用它校验收到的确实是真的 SHA-1 而不是别的摘要
+    var emptyJar = Path.Combine(Path.GetTempPath(), "amcl-sha1-empty-" + Guid.NewGuid().ToString("N")[..8] + ".jar");
+    File.WriteAllBytes(emptyJar, Array.Empty<byte>());
+    Check("空文件 SHA-1 = da39a3ee5e6b4b0d3255bfef95601890afd80709",
+        ModUpdateService.Sha1Of(emptyJar) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    try { File.Delete(emptyJar); } catch { }
+}
+finally
+{
+    try { File.Delete(tmpJar); } catch { }
+}
+
+Check("从 jar 文件名猜搜索词（砍版本号与加载器）",
+    ModUpdateService.GuessQueryName("betterlockon-2.0.8-neoforge.jar") == "betterlockon"
+    && ModUpdateService.GuessQueryName("1.21-damage_number-2.0.3.jar") == "damage_number"
+    && ModUpdateService.GuessQueryName("Re-Avaritia-neoforge-1.21.1-1.3.9.9-release.jar") == "Re-Avaritia"
+    && ModUpdateService.GuessQueryName("create-1.21.1-6.0.10.jar") == "create"
+    && ModUpdateService.GuessQueryName("trashslot-neoforge-1.21.1-21.1.11.jar") == "trashslot",
+    ModUpdateService.GuessQueryName("Re-Avaritia-neoforge-1.21.1-1.3.9.9-release.jar"));
+Check("带 .disabled 也能猜",
+    ModUpdateService.GuessQueryName("epic-fight-21.17.3.1-mc1.21.1-neoforge.jar.disabled") == "epic-fight",
+    ModUpdateService.GuessQueryName("epic-fight-21.17.3.1-mc1.21.1-neoforge.jar.disabled"));
+Check("剥掉整合包加的 [中文名] 前缀",
+    ModUpdateService.GuessQueryName("[垃圾槽] trashslot-neoforge-1.21.1-21.1.11.jar") == "trashslot"
+    && ModUpdateService.GuessQueryName("【手柄】controllable-neoforge-1.21.1-0.25.4.jar") == "controllable"
+    && ModUpdateService.GuessQueryName("(无尽贪婪) Re-Avaritia-neoforge-1.21.1-1.3.9.9-release.jar") == "Re-Avaritia",
+    ModUpdateService.GuessQueryName("[垃圾槽] trashslot-neoforge-1.21.1-21.1.11.jar"));
+Check("纯中文名剥完是空的（交给显示名兜底）",
+    ModUpdateService.GuessQueryName("[垃圾槽].jar").Length == 0);
+Check("CurseForge 没 Key 就不可用",
+    !CurseForgeClient.HasKey("") && !CurseForgeClient.HasKey(null)
+    && CurseForgeClient.HasKey("abc123"));
+Check("ModUpdateInfo：没匹配上时 StateText 用 Note",
+    new ModUpdateInfo
+    {
+        LocalPath = "x.jar", LocalFileName = "x.jar",
+        Station = ModStation.Modrinth, Note = "Modrinth 上没有这个文件",
+    }.StateText == "Modrinth 上没有这个文件");
+Check("ModUpdateInfo：能升级时显示 旧 → 新",
+    new ModUpdateInfo
+    {
+        LocalPath = "x.jar", LocalFileName = "x.jar", Station = ModStation.Modrinth,
+        ProjectId = "p", CurrentVersion = "1.2.0", LatestVersion = "1.3.0",
+        DownloadUrl = "https://example.com/x.jar", LatestFileName = "x-1.3.0.jar",
+        HasUpdate = true,
+    }.StateText == "1.2.0 → 1.3.0");
+Check("ModUpdateInfo：有新版但没直链不能说能升级",
+    new ModUpdateInfo
+    {
+        LocalPath = "x.jar", LocalFileName = "x.jar", Station = ModStation.Modrinth,
+        ProjectId = "p", CurrentVersion = "1.2.0", LatestVersion = "1.3.0",
+        DownloadUrl = null, LatestFileName = "x-1.3.0.jar", HasUpdate = true,
+    } is { CanUpdate: false });
+
+Console.WriteLine("== 22. 从 jar 元数据取 modId / logo（不联网） ==");
+var jarRoot = Path.Combine(Path.GetTempPath(), "amcl-meta-" + Guid.NewGuid().ToString("N")[..8]);
+try
+{
+    Directory.CreateDirectory(jarRoot);
+
+    static void MakeJar(string path, params (string Name, string Content)[] entries)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (name, content) in entries)
+        {
+            var e = zip.CreateEntry(name);
+            using var w = new StreamWriter(e.Open());
+            w.Write(content);
+        }
+    }
+
+    // NeoForge：logoFile 在 [[mods]] 里（PCL 压根没读这个键，我们读了）
+    MakeJar(Path.Combine(jarRoot, "neoforge.jar"),
+        ("META-INF/neoforge.mods.toml",
+            "modLoader=\"javafml\"\n[[mods]]\nmodId=\"demo\"\ndisplayName=\"演示模组\"\nversion=\"1.2.3\"\nlogoFile=\"logo.png\"   # 行尾注释\n"),
+        ("logo.png", "PNG"));
+
+    // Fabric：icon 是普通字符串
+    MakeJar(Path.Combine(jarRoot, "fabric.jar"),
+        ("fabric.mod.json",
+            """{"id":"demo_fabric","name":"Fabric 演示","version":"2.0.0","icon":"assets/demo/icon.png"}"""),
+        ("assets/demo/icon.png", "PNG"));
+
+    // Fabric：icon 写成 {1x,2x} 对象（少数模组这么干）
+    MakeJar(Path.Combine(jarRoot, "fabric_obj.jar"),
+        ("fabric.mod.json",
+            """{"id":"demo_obj","name":"对象图标","version":"3.0.0","icon":{"2x":"assets/x/icon_2x.png"}}"""),
+        ("assets/x/icon_2x.png", "PNG"));
+
+    // 1.12 老 Forge：mcmod.info
+    MakeJar(Path.Combine(jarRoot, "legacy.jar"),
+        ("mcmod.info",
+            """[{"modid":"demo_legacy","name":"老版演示","version":"0.1","logoFile":"legacy.png"}]"""),
+        ("legacy.png", "PNG"));
+
+    // 元数据都没有：不该崩，名字退文件名
+    MakeJar(Path.Combine(jarRoot, "bare.jar"), ("readme.txt", "nothing here"));
+
+    var metas = ModScanner.Scan(jarRoot, ContentKind.Mod).ToDictionary(m => m.FileName);
+    Check("NeoForge mods.toml：modId / 显示名 / 版本",
+        metas["neoforge.jar"] is { ModId: "demo", Name: "演示模组", Version: "1.2.3" });
+    Check("NeoForge mods.toml：读到 logoFile（含行尾注释也认）",
+        metas["neoforge.jar"].LogoEntry == "logo.png",
+        metas["neoforge.jar"].LogoEntry);
+    Check("Fabric：icon 字符串",
+        metas["fabric.jar"] is { ModId: "demo_fabric", LogoEntry: "assets/demo/icon.png" },
+        metas["fabric.jar"].LogoEntry);
+    Check("Fabric：icon 对象取第一个值",
+        metas["fabric_obj.jar"].LogoEntry == "assets/x/icon_2x.png",
+        metas["fabric_obj.jar"].LogoEntry);
+    Check("老版 mcmod.info：modid / logoFile",
+        metas["legacy.jar"] is { ModId: "demo_legacy", LogoEntry: "legacy.png" },
+        metas["legacy.jar"].LogoEntry);
+    Check("没有元数据的 jar：不崩，显示名退文件名",
+        metas["bare.jar"] is { ModId: null, LogoEntry: null }
+        && metas["bare.jar"].DisplayName == "bare.jar");
+
+    // 从 jar 里抽图标（PCL 同款做法：抽出来缓存成本地文件）
+    var key = "smoke|" + Guid.NewGuid().ToString("N")[..8];
+    var iconFile = ModIconCache.EnsureFromJar(Path.Combine(jarRoot, "neoforge.jar"), "logo.png", key);
+    Check("能从 jar 抽出图标并落本地缓存",
+        iconFile != null && File.Exists(iconFile) && new FileInfo(iconFile).Length == 3);
+    Check("同一个 key 第二次直接命中缓存（不重复抽）",
+        ModIconCache.EnsureFromJar(Path.Combine(jarRoot, "neoforge.jar"), "logo.png", key) == iconFile);
+    Check("jar 里没这条目就返回 null",
+        ModIconCache.EnsureFromJar(Path.Combine(jarRoot, "neoforge.jar"), "不存在.png", "smoke|miss") == null);
+}
+finally
+{
+    try { Directory.Delete(jarRoot, true); } catch { }
 }
 
 Console.WriteLine();

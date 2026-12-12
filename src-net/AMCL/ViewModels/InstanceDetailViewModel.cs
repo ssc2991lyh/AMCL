@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
 using AMCL.Core;
+using AMCL.Core.Mods;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -319,6 +320,7 @@ public partial class InstanceDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(AreaCanToggle));
         OnPropertyChanged(nameof(AreaCanDelete));
         OnPropertyChanged(nameof(AreaDeletesToRecycle));
+        OnPropertyChanged(nameof(AreaSupportsUpdate));
         RefreshContent();
     }
 
@@ -344,6 +346,49 @@ public partial class InstanceDetailViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasNoItems));
+
+        // 模组页：把图标挂上。先看本地缓存（纯读盘，很快）；jar 自带 logo 的顺便抽出来
+        if (CurrentArea == ContentArea.Mod)
+        {
+            foreach (var row in Items)
+            {
+                var cached = ModIconCache.TryGet(row.Item.CacheKey);
+                if (cached != null) row.SetIconFromFile(cached);
+            }
+            // 没有缓存但有 jar 内嵌 logo 的，后台抽（一次要开上百个 zip，别卡 UI 线程）
+            ExtractEmbeddedIcons();
+        }
+    }
+
+    /// <summary>
+    /// 把「jar 自带图标」抽到缓存目录并在 UI 线程挂上去。
+    /// <para>为什么放后台：一次刷新可能上百个 jar，每个都要开 zip 读中央目录，
+    /// 串在 UI 线程上会明显卡一下。抽完再用 DispatcherQueue 回 UI 赋值。</para>
+    /// </summary>
+    private void ExtractEmbeddedIcons()
+    {
+        var pending = Items
+            .Where(r => !r.HasIcon && !string.IsNullOrEmpty(r.Item.LogoEntry))
+            .Select(r => (Row: r, r.Item.Path, Logo: r.Item.LogoEntry!, r.Item.CacheKey))
+            .ToList();
+        if (pending.Count == 0) return;
+
+        _ = Task.Run(() =>
+        {
+            var done = new List<(ContentRow Row, string File)>();
+            foreach (var p in pending)
+            {
+                var file = ModIconCache.EnsureFromJar(p.Path, p.Logo, p.CacheKey);
+                if (file != null) done.Add((p.Row, file));
+            }
+            if (done.Count == 0) return;
+            var queue = App.MainWindow?.DispatcherQueue;
+            if (queue == null) return;
+            queue.TryEnqueue(() =>
+            {
+                foreach (var (row, file) in done) row.SetIconFromFile(file);
+            });
+        });
     }
 
     /// <summary>切换启用/禁用（改 .disabled 后缀，游戏自己会忽略）。</summary>
@@ -428,6 +473,238 @@ public partial class InstanceDetailViewModel : ObservableObject
         catch (Exception ex)
         {
             ErrorRaised?.Invoke("打开位置失败: " + ex.Message);
+        }
+    }
+
+    // ==================== 模组：联网查图标 / 查更新 / 升级 ====================
+
+    /// <summary>只有「模组」这一类能联网核对（资源包/光影/存档没有版本概念）。</summary>
+    public bool AreaSupportsUpdate => CurrentArea == ContentArea.Mod;
+
+    /// <summary>来源下拉：0 = Modrinth（不用 Key，主力），1 = CurseForge（要填 Key）。</summary>
+    public List<string> ModStations { get; } = new()
+    {
+        "Modrinth（推荐，不用 Key）",
+        "CurseForge（需要在设置里填 API Key）",
+    };
+
+    [ObservableProperty] private int _modStationIndex;
+
+    [ObservableProperty] private bool _isCheckingMods;
+
+    [ObservableProperty] private string _modCheckStatus = "";
+
+    /// <summary>有没有能升级的（决定「全部升级」按钮亮不亮）。</summary>
+    public bool HasAnyUpdate => Items.Any(r => r.CanUpdate);
+
+    public string UpdateSummaryText
+    {
+        get
+        {
+            var updatable = Items.Count(r => r.CanUpdate);
+            if (!IsCheckingMods && updatable == 0) return "";
+            return updatable == 0 ? "没有可升级的模组" : $"{updatable} 个模组可以升级";
+        }
+    }
+
+    /// <summary>核对/升级进行中时按钮要灰掉（防止连点把同一批文件替换两遍）。</summary>
+    public bool IsNotCheckingMods => !IsCheckingMods;
+
+    partial void OnIsCheckingModsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsNotCheckingMods));
+        OnPropertyChanged(nameof(HasAnyUpdate));
+        OnPropertyChanged(nameof(UpdateSummaryText));
+    }
+
+    /// <summary>
+    /// 联网核对：拿图标 + 看有没有新版本。
+    /// <para>Modrinth 按 jar 的 SHA-1 精确匹配，匹配不到的再用名字搜一次（只补图标）；
+    /// CurseForge 只能按名字搜，需要 API Key。</para>
+    /// </summary>
+    [RelayCommand]
+    private async Task CheckModsAsync()
+    {
+        if (IsCheckingMods) return;
+        if (CurrentArea != ContentArea.Mod)
+        {
+            ModCheckStatus = "只有模组能联网核对。";
+            return;
+        }
+
+        // 搜名字时优先用 modId（jar 里 mods.toml / fabric.mod.json 的 id，最准），
+        // 没有元数据才退回显示名。文件名带 [中文名] 前缀的情况也能靠这个救回来。
+        var jars = Items
+            .Where(r => !r.IsFolder)
+            .Select(r => (r.Item.Path, string.IsNullOrWhiteSpace(r.Item.ModId) ? r.DisplayTitle : r.Item.ModId!))
+            .ToList();
+        if (jars.Count == 0)
+        {
+            ModCheckStatus = "这个实例还没有装模组。";
+            return;
+        }
+
+        var useCurseForge = ModStationIndex == 1;
+        var apiKey = _services.Settings.CurseForgeApiKey ?? "";
+        if (useCurseForge && !CurseForgeClient.HasKey(apiKey))
+        {
+            ModCheckStatus = "没填 CurseForge API Key。去「设置 → CurseForge API Key」填一个（console.curseforge.com 免费申请），或改用 Modrinth。";
+            return;
+        }
+
+        IsCheckingMods = true;
+        ModCheckStatus = "开始联网核对…";
+        try
+        {
+            var progress = new Progress<string>(s => ModCheckStatus = s);
+            List<ModUpdateInfo> results;
+            if (useCurseForge)
+            {
+                results = await ModUpdateService.CheckCurseForgeAsync(
+                    apiKey, jars, Instance.Loader, ResolveMcVersion(), progress);
+            }
+            else
+            {
+                results = await ModUpdateService.CheckModrinthAsync(jars, Instance.Loader, progress);
+            }
+
+            var byPath = results
+                .Where(r => !string.IsNullOrEmpty(r.LocalPath))
+                .GroupBy(r => r.LocalPath, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var matched = 0;
+            var withIcon = 0;
+            foreach (var row in Items)
+            {
+                if (!byPath.TryGetValue(row.Item.Path, out var info)) continue;
+                row.ApplyUpdate(info);
+                if (info.Matched) matched++;
+
+                // 图标：先看缓存，没有就下（失败就算了，不挡升级）
+                if (string.IsNullOrEmpty(info.IconUrl)) continue;
+                ModCheckStatus = $"下载图标 {row.DisplayTitle}…";
+                var local = await ModIconCache.EnsureAsync(row.Item.CacheKey, info.IconUrl);
+                if (local == null) continue;
+                row.SetIconFromFile(local);
+                withIcon++;
+            }
+
+            var updatable = Items.Count(r => r.CanUpdate);
+            ModCheckStatus = $"核对完成：{matched} 个在 {StationLabel(useCurseForge)} 上找到，"
+                             + $"{withIcon} 个拿到图标，{updatable} 个可升级";
+            StatusText = ModCheckStatus;
+            OnPropertyChanged(nameof(HasAnyUpdate));
+            OnPropertyChanged(nameof(UpdateSummaryText));
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "InstanceDetailViewModel.CheckMods");
+            ModCheckStatus = "联网核对失败：" + ex.Message;
+            ErrorRaised?.Invoke("联网核对失败：\n" + ex.Message);
+        }
+        finally
+        {
+            IsCheckingMods = false;
+            OnPropertyChanged(nameof(HasAnyUpdate));
+            OnPropertyChanged(nameof(UpdateSummaryText));
+        }
+    }
+
+    private static string StationLabel(bool curseForge) => curseForge ? "CurseForge" : "Modrinth";
+
+    /// <summary>当前实例的底座 MC 版本（CurseForge 按版本过滤要用；推不出来就不过滤）。</summary>
+    private string? ResolveMcVersion()
+    {
+        try
+        {
+            var detail = _services.Versions.LoadLocalVersionDetail(Instance.VersionId);
+            var resolved = Core.ModLoaders.BaseVersionResolver.Resolve(
+                Instance.VersionId, detail.Str("inheritsFrom"));
+            if (!string.IsNullOrWhiteSpace(resolved)) return resolved;
+
+            if (Instance.Loader == "neoforge" && !string.IsNullOrWhiteSpace(Instance.LoaderVersion))
+                return Core.ModLoaders.LoaderCatalog.McOfNeoForgeVersion(Instance.LoaderVersion!);
+
+            if (Instance.Loader == "forge" && Instance.LoaderVersion?.StartsWith("1.") == true)
+                return Instance.LoaderVersion.Split('-')[0];
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "InstanceDetailViewModel.ResolveMcVersion");
+            return null;
+        }
+    }
+
+    /// <summary>升级选中的那一个。</summary>
+    [RelayCommand]
+    private async Task UpdateSelectedAsync()
+    {
+        if (SelectedItem is not { CanUpdate: true } row)
+        {
+            ModCheckStatus = "先选一个可升级的模组（列表里带「可升级」角标的那种）。";
+            return;
+        }
+        await UpdateRowsAsync(new[] { row });
+    }
+
+    /// <summary>升级所有能升级的。</summary>
+    [RelayCommand]
+    private async Task UpdateAllAsync()
+    {
+        var targets = Items.Where(r => r.CanUpdate).ToList();
+        if (targets.Count == 0)
+        {
+            ModCheckStatus = "现在没有可升级的模组，先点「联网核对」。";
+            return;
+        }
+        await UpdateRowsAsync(targets);
+    }
+
+    /// <summary>
+    /// 逐个替换：下载新版 → 旧文件进回收站 → 新文件落地。全程不删任何文件（旧版都留着能回退）。
+    /// </summary>
+    private async Task UpdateRowsAsync(IReadOnlyList<ContentRow> rows)
+    {
+        if (IsCheckingMods) return;
+        IsCheckingMods = true;
+        var ok = 0;
+        var fail = new List<string>();
+        try
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                var info = row.Update;
+                if (info == null || !info.CanUpdate) continue;
+                ModCheckStatus = $"升级 {i + 1}/{rows.Count}：{row.DisplayTitle}…";
+                try
+                {
+                    await ModUpdateService.InstallUpdateAsync(info);
+                    ok++;
+                }
+                catch (Exception ex)
+                {
+                    Helpers.DebugLog.Write(ex, "模组升级失败 " + info.LocalFileName);
+                    fail.Add($"{row.DisplayTitle}：{ex.Message}");
+                }
+            }
+
+            RefreshContent(); // 重新扫目录：新文件名不同，旧条目自然消失
+            ModCheckStatus = fail.Count == 0
+                ? $"升级完成：{ok} 个模组已替换（旧文件都在回收站）"
+                : $"升级完成：成功 {ok} 个，失败 {fail.Count} 个";
+            if (fail.Count > 0)
+                ErrorRaised?.Invoke("下面这些没升成：\n\n" + string.Join("\n", fail));
+            StatusText = ModCheckStatus;
+        }
+        finally
+        {
+            IsCheckingMods = false;
+            OnPropertyChanged(nameof(HasAnyUpdate));
+            OnPropertyChanged(nameof(UpdateSummaryText));
         }
     }
 

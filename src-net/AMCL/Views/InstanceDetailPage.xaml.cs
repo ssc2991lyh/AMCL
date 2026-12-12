@@ -151,7 +151,7 @@ public sealed partial class InstanceDetailPage : Page
             Title = $"删除{info.ShortLabel}",
             Content = new TextBlock
             {
-                Text = $"确定删除「{row.Title}」？\n\n{where}",
+                Text = $"确定删除「{row.DisplayTitle}」？\n\n{where}",
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = "删除",
@@ -160,6 +160,39 @@ public sealed partial class InstanceDetailPage : Page
             XamlRoot = XamlRoot,
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary) VM.DeleteItem(row);
+    }
+
+    // ==================== 模组：联网核对 / 升级 ====================
+
+    private void CheckMods_Click(object sender, RoutedEventArgs e)
+        => VM.CheckModsCommand.Execute(null);
+
+    private void UpdateSelected_Click(object sender, RoutedEventArgs e)
+        => VM.UpdateSelectedCommand.Execute(null);
+
+    private async void UpdateAll_Click(object sender, RoutedEventArgs e)
+    {
+        var updatable = VM.Items.Count(r => r.CanUpdate);
+        if (updatable == 0) return;
+
+        var dialog = new ContentDialog
+        {
+            Title = "全部升级",
+            Content = new TextBlock
+            {
+                Text = $"要升级 {updatable} 个模组吗？\n\n" +
+                       "· 新版会下载到同一个 mods 目录\n" +
+                       "· 旧文件不会删掉，而是移到回收站（想回退随时捞回来）\n" +
+                       "· 原来被禁用的模组，升级后仍然是禁用状态",
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = "开始升级",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            VM.UpdateAllCommand.Execute(null);
     }
 
     // ==================== 概览：个性化 ====================

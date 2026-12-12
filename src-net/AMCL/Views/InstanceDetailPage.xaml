@@ -538,6 +538,38 @@
                         </Grid>
                         <TextBlock Text="{x:Bind VM.AreaDir, Mode=OneWay}" FontSize="11" Opacity="0.45"
                                    TextTrimming="CharacterEllipsis" />
+
+                        <!--
+                          模组专属：联网查图标 / 查更新 / 升级。
+                          Modrinth 按 jar 的 SHA-1 精确匹配（不用 Key）；CurseForge 只能按名字搜，要自备 API Key。
+                        -->
+                        <Grid ColumnSpacing="9" Visibility="{x:Bind VM.AreaSupportsUpdate, Mode=OneWay}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" MinWidth="230" VerticalAlignment="Center"
+                                      ItemsSource="{x:Bind VM.ModStations}"
+                                      SelectedIndex="{x:Bind VM.ModStationIndex, Mode=TwoWay}" />
+                            <Button Grid.Column="1" Content="联网核对" VerticalAlignment="Center"
+                                    Click="CheckMods_Click"
+                                    ToolTipService.ToolTip="拉取模组图标，同时看有没有新版本"
+                                    IsEnabled="{x:Bind VM.IsNotCheckingMods, Mode=OneWay}" />
+                            <Button Grid.Column="2" Content="升级选中" VerticalAlignment="Center"
+                                    Click="UpdateSelected_Click"
+                                    IsEnabled="{x:Bind VM.HasItems, Mode=OneWay}" />
+                            <Button Grid.Column="3" Content="全部升级" VerticalAlignment="Center"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Click="UpdateAll_Click"
+                                    ToolTipService.ToolTip="旧文件会移到回收站，不会直删"
+                                    IsEnabled="{x:Bind VM.HasAnyUpdate, Mode=OneWay}" />
+                            <TextBlock Grid.Column="4" VerticalAlignment="Center" FontSize="11"
+                                       Opacity="0.55" TextTrimming="CharacterEllipsis"
+                                       Text="{x:Bind VM.ModCheckStatus, Mode=OneWay}" />
+                        </Grid>
                     </StackPanel>
 
                     <Grid Grid.Row="1">
@@ -559,18 +591,29 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Image Grid.Column="0" Width="46" Height="28" Stretch="UniformToFill"
                                                VerticalAlignment="Center"
-                                               Source="{x:Bind Icon}"
-                                               Visibility="{x:Bind HasIcon}" />
+                                               Source="{x:Bind Icon, Mode=OneWay}"
+                                               Visibility="{x:Bind HasIcon, Mode=OneWay}" />
                                         <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{x:Bind Title}" FontSize="13"
+                                            <TextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontSize="13"
                                                        TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{x:Bind Subtitle}" FontSize="11" Opacity="0.5"
                                                        TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{x:Bind UpdateText, Mode=OneWay}" FontSize="11"
+                                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Visibility="{x:Bind HasUpdateText, Mode=OneWay}" />
                                         </StackPanel>
                                         <Border Grid.Column="2" CornerRadius="4" Padding="6,1"
+                                                Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                                VerticalAlignment="Center"
+                                                Visibility="{x:Bind HasUpdate, Mode=OneWay}">
+                                            <TextBlock Text="可升级" FontSize="11" Foreground="White" />
+                                        </Border>
+                                        <Border Grid.Column="3" CornerRadius="4" Padding="6,1"
                                                 Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
                                                 VerticalAlignment="Center"
                                                 Visibility="{x:Bind IsDisabled}">

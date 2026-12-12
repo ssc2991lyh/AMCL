@@ -27,6 +27,17 @@ public sealed class ModEntry
 
     public string? ModId { get; set; }
 
+    /// <summary>
+    /// jar 里那张 mod 图标的 zip 条目名（<c>mods.toml</c> 的 <c>logoFile</c> /
+    /// <c>fabric.mod.json</c> 的 <c>icon</c> / 老版 <c>mcmod.info</c> 的 <c>logoFile</c>）。
+    /// <para>PCL 也是这么拿图标的（ModLocalComp 里 GetEntry(logoFile)）：jar 自己带图就<b>不用联网</b>，
+    /// 而且一定是这个模组的图，不会像按名字搜那样配错。</para>
+    /// </summary>
+    public string? LogoEntry { get; set; }
+
+    /// <summary>作者的描述（搜不到就算了，列表不显示）。</summary>
+    public string? Description { get; set; }
+
     /// <summary>false = 文件名带 .disabled 后缀（已禁用）。</summary>
     public bool Enabled { get; set; }
 
@@ -146,6 +157,8 @@ public static class ModScanner
                 var ver = node?["version"]?.ToString();
                 // 构建脚本没替换的占位符（${version}）当没有
                 entry.Version = ver != null && !ver.Contains("${") ? ver : null;
+                // icon 一般是字符串路径；少数模组写成 {"1x":"...","2x":"..."}，取第一个
+                entry.LogoEntry = ReadIconField(node?["icon"]);
                 return;
             }
 
@@ -156,11 +169,61 @@ public static class ModScanner
                 using var ts = toml.Open();
                 using var reader = new StreamReader(ts);
                 ParseToml(reader.ReadToEnd(), entry);
+                return;
+            }
+
+            // 1.12 及更老的 Forge：mcmod.info（JSON 数组，或 {modList:[...]}）
+            var legacy = zip.GetEntry("mcmod.info");
+            if (legacy is { })
+            {
+                using var ls = legacy.Open();
+                ParseMcmodInfo(ls, entry);
             }
         }
         catch
         {
             // 损坏 / 非 zip / 加密 jar：保留文件信息，名字退文件名
+        }
+    }
+
+    /// <summary>fabric.mod.json 的 icon 字段：字符串或 <c>{"1x": "...", "2x": "..."}</c> 对象。</summary>
+    private static string? ReadIconField(JsonNode? node) => node switch
+    {
+        null => null,
+        JsonValue v => v.TryGetValue(out string? s) ? s : null,
+        JsonObject o => o.Select(kv => kv.Value?.ToString())
+            .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)),
+        _ => null,
+    };
+
+    /// <summary>
+    /// 老版 Forge 的 <c>mcmod.info</c>：可能是数组，也可能是 <c>{"modList":[...]}</c>。
+    /// 只取第一条（一个 jar 对应一个主模组足够展示）。
+    /// </summary>
+    private static void ParseMcmodInfo(Stream stream, ModEntry entry)
+    {
+        try
+        {
+            var node = JsonNode.Parse(stream);
+            JsonNode? first = node switch
+            {
+                JsonArray arr when arr.Count > 0 => arr[0],
+                JsonObject obj => obj["modList"] is JsonArray list && list.Count > 0 ? list[0] : obj,
+                _ => null,
+            };
+            if (first is not JsonObject o) return;
+
+            entry.ModId ??= o["modid"]?.ToString();
+            var name = o["name"]?.ToString();
+            if (!string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(entry.Name)) entry.Name = name!;
+            var ver = o["version"]?.ToString();
+            if (ver != null && !ver.Contains("${")) entry.Version ??= ver;
+            entry.LogoEntry ??= o["logoFile"]?.ToString();
+            entry.Description ??= o["description"]?.ToString();
+        }
+        catch
+        {
+            // mcmod.info 坏掉不影响列表
         }
     }
 
@@ -200,8 +263,11 @@ public static class ModScanner
     }
 
     /// <summary>
-    /// 极简 TOML 抽取：只认 [[mods]] 段里的 modId / displayName / version 三个键。
-    /// 不做完整 TOML 解析——mods.toml 对启动器的用途只有这三个字段。
+    /// 极简 TOML 抽取：只认 <c>[[mods]]</c> 段里的 modId / displayName / version / logoFile / description。
+    /// 不做完整 TOML 解析——mods.toml 对启动器的用途只有这几个字段。
+    /// <para>⚠️ <c>logoFile</c> 值得单独说：PCL 压根没读它（新版 Forge/NeoForge 的图标
+    /// 它是靠联网资源补的），但 mods.toml 里确实有这个键，jar 里也真有这张图——
+    /// 读出来就能<b>离线</b>显示真图标，比联网猜准得多。</para>
     /// </summary>
     private static void ParseToml(string text, ModEntry entry)
     {
@@ -210,6 +276,10 @@ public static class ModScanner
         {
             var line = raw.Trim();
             if (line.Length == 0 || line[0] == '#') continue;
+            // 行尾注释（"value" # 注释）
+            var hash = line.IndexOf('#');
+            if (hash > 0) line = line[..hash].Trim();
+            if (line.Length == 0) continue;
             if (line.StartsWith("[[", StringComparison.Ordinal))
             {
                 inMods = line.StartsWith("[[mods]]", StringComparison.Ordinal);
@@ -232,6 +302,12 @@ public static class ModScanner
                     break;
                 case "version":
                     entry.Version ??= value.Contains("${") ? null : value;
+                    break;
+                case "logoFile":
+                    entry.LogoEntry ??= value.Contains("${") ? null : value;
+                    break;
+                case "description":
+                    entry.Description ??= value.Contains("${") ? null : value;
                     break;
             }
         }

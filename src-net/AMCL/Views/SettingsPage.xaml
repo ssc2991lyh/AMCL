@@ -73,6 +73,16 @@
                 </StackPanel>
             </Border>
 
+            <!-- CurseForge API Key -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="CurseForge API Key（可选）" FontWeight="SemiBold"/>
+                    <TextBlock Text="模组管理里「联网查图标 / 查更新」默认走 Modrinth，不需要任何 Key。想同时用 CurseForge 的话，得去 console.curseforge.com 免费申请一个 API Key 填这里——CurseForge 不允许启动器自带 Key。留空就只用 Modrinth。" Opacity="0.7" TextWrapping="Wrap"/>
+                    <TextBox Text="{x:Bind VM.CurseForgeApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             PlaceholderText="留空 = 不使用 CurseForge"/>
+                </StackPanel>
+            </Border>
+
             <!-- 主页背景图 -->
             <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
                 <StackPanel Spacing="10">

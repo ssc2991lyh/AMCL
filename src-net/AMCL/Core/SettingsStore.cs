@@ -28,6 +28,13 @@ public sealed class AppSettings
     public string CustomJvmArgs { get; set; } = "";
 
     /// <summary>
+    /// CurseForge 官方 API Key（空 = 不用 CurseForge 通路）。
+    /// <para>CurseForge 不允许把 key 随客户端分发，所以只能让用户自己去
+    /// <c>console.curseforge.com</c> 免费申请一个填这里。Modrinth 不需要 key，永远是主力。</para>
+    /// </summary>
+    public string CurseForgeApiKey { get; set; } = "";
+
+    /// <summary>
     /// 用户从列表里「删掉」的自动导入版本（版本目录仍在，但不该再被自动补回来）。
     /// 没有这份黑名单的话，删掉一个导入实例、下次刷新又原地满血复活。
     /// </summary>
