@@ -251,10 +251,21 @@ public static class LoaderCatalog
         return list;
     }
 
-    /// <summary>「刷新」按钮用：丢掉内存缓存（磁盘仍然保留，作为网络失败时的兜底）。</summary>
+    /// <summary>「刷新」按钮用：连磁盘缓存一起丢掉，下一次请求真的走网络。</summary>
     public static void ClearCache()
     {
         lock (CacheGate) AllCache.Clear();
+        try
+        {
+            if (Directory.Exists(CacheDir))
+            {
+                foreach (var file in Directory.GetFiles(CacheDir, "*.json")) File.Delete(file);
+            }
+        }
+        catch
+        {
+            // 删不掉就让它继续用旧缓存，不影响主流程
+        }
     }
 
     private static readonly TimeSpan DiskTtl = TimeSpan.FromHours(6);
