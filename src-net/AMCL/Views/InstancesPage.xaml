@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="AMCL.Views.InstancesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vm="using:AMCL.ViewModels"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <!-- 卡片里的次级按钮：默认按钮底色在卡片上太抢眼，压成描边幽灵钮 -->
+        <Style x:Key="CardGhostButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="CornerRadius" Value="6"/>
+        </Style>
+    </Page.Resources>
+
+    <Grid Padding="24,12,24,16" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部：标题 + 主操作 -->
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Spacing="2">
+                <StackPanel Orientation="Horizontal" Spacing="9">
+                    <TextBlock Text="实例管理" FontSize="24" FontWeight="SemiBold" />
+                    <!-- 启动 / 装加载器这类没有细粒度进度的长操作：至少让环转起来 -->
+                    <ProgressRing IsActive="{x:Bind VM.IsBusy, Mode=OneWay}"
+                                  Width="18" Height="18" VerticalAlignment="Center"
+                                  Visibility="{x:Bind VM.IsBusy, Mode=OneWay}" />
+                </StackPanel>
+                <TextBlock Text="点卡片进详情页；这里是快速启动入口"
+                           FontSize="12" Opacity="0.6" />
+                <TextBlock Text="{x:Bind VM.StatusText, Mode=OneWay}" FontSize="12" Opacity="0.55"
+                           TextTrimming="CharacterEllipsis" MaxWidth="560"
+                           Visibility="{x:Bind VM.IsBusy, Mode=OneWay}" />
+            </StackPanel>
+
+            <Button Grid.Column="1" Content="Java 管理" Click="OpenJavaPage_Click"
+                    Style="{StaticResource CardGhostButtonStyle}" VerticalAlignment="Center" />
+
+            <Button Grid.Column="2" Content="新建实例" Click="NewInstance_Click"
+                    Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" />
+        </Grid>
+
+        <!--
+          实例文件夹条。
+          原来是「已登录：xxx（外置登录）+ 切换账户」——哥哥 2026-11-13 标注：
+          「不要这个，改成实例文件夹选择」。账户信息在主页头像卡片和账户管理页都有，这里不重复。
+        -->
+        <Border Grid.Row="1" Padding="14,10" CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <FontIcon Grid.Column="0" Glyph="&#xE8B7;" FontSize="15" Opacity="0.55"
+                          VerticalAlignment="Center" />
+
+                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                    <TextBlock Text="实例文件夹" FontSize="11" Opacity="0.5" />
+                    <TextBlock Text="{x:Bind VM.GameRootText}" FontSize="12.5"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTipService.ToolTip="{x:Bind VM.GameRootText}" />
+                </StackPanel>
+
+                <Button Grid.Column="2" Content="打开" Click="OpenGameRoot_Click"
+                        Style="{StaticResource CardGhostButtonStyle}"
+                        ToolTipService.ToolTip="在资源管理器里打开这个文件夹" />
+
+                <Button Grid.Column="3" Content="选择文件夹…" Click="ChooseGameRoot_Click"
+                        Style="{StaticResource CardGhostButtonStyle}"
+                        ToolTipService.ToolTip="换一个文件夹作为实例 / 版本 / 资源的存放位置（重启后生效）" />
+            </Grid>
+        </Border>
+
+        <!-- 实例卡片列表 -->
+        <Grid Grid.Row="2">
+            <ListView x:Name="JavaList"
+                      ItemsSource="{x:Bind VM.JavaInstances, Mode=OneWay}"
+                      SelectionMode="Single"
+                      IsItemClickEnabled="True"
+                      ItemClick="JavaList_ItemClick"
+                      SelectionChanged="JavaList_SelectionChanged"
+                      Padding="0,0,0,8">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0,0,0,8" />
+                        <Setter Property="MinHeight" Value="0" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:InstanceItemViewModel">
+                        <Border Padding="16,12" CornerRadius="10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 实例图标：设了自定义图就显示图，否则按加载器配色的默认色块 -->
+                                <Border Grid.Column="0" Width="44" Height="44" CornerRadius="8"
+                                        Background="{x:Bind IconBackground}"
+                                        VerticalAlignment="Center">
+                                    <Grid>
+                                        <Image Source="{x:Bind IconSource}" Stretch="UniformToFill"
+                                               Visibility="{x:Bind HasIcon}"/>
+                                        <TextBlock Text="{x:Bind IconLabel}" FontSize="13"
+                                                   FontWeight="SemiBold" Foreground="White"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Visibility="{x:Bind ShowDefaultIcon}"/>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{x:Bind Name}" FontSize="15" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="320" />
+                                        <Border Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                                CornerRadius="4" Padding="6,1"
+                                                VerticalAlignment="Center"
+                                                Visibility="{x:Bind IsModded}">
+                                            <TextBlock Text="{x:Bind LoaderBadge}" FontSize="11"
+                                                       Foreground="White" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{x:Bind MetaText}" FontSize="12" Opacity="0.6"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"
+                                            VerticalAlignment="Center">
+                                    <Button Content="启动" Click="LaunchInstance_Click"
+                                            Tag="{x:Bind Name}"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Padding="18,5" FontSize="13" />
+                                    <Button Content="&#xE712;" Click="More_Click"
+                                            Tag="{x:Bind Name}"
+                                            FontFamily="Segoe MDL2 Assets"
+                                            Style="{StaticResource CardGhostButtonStyle}"
+                                            Padding="10,5" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <!-- 空状态：列表为空时铺在中间 -->
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10"
+                        Visibility="{x:Bind VM.IsJavaListEmpty, Mode=OneWay}">
+                <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="40"
+                           Opacity="0.25" HorizontalAlignment="Center" />
+                <TextBlock Text="还没有 Java 实例" FontSize="15" Opacity="0.7"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="点右上「新建实例」，选个版本就开始下载"
+                           FontSize="12" Opacity="0.5" HorizontalAlignment="Center" />
+                <Button Content="新建实例" Click="NewInstance_Click"
+                        Style="{StaticResource AccentButtonStyle}"
+                        HorizontalAlignment="Center" Margin="0,6,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 下载进度条：仅在下载时出现 -->
+        <Border Grid.Row="3" Padding="14,10" CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{x:Bind VM.ShowProgress, Mode=OneWay}">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{x:Bind VM.ProgressLabel, Mode=OneWay}" FontSize="12" Opacity="0.7"
+                           TextTrimming="CharacterEllipsis" />
+                <ProgressBar Value="{x:Bind VM.ProgressValue, Mode=OneWay}" Maximum="1" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Page>

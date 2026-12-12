@@ -1,0 +1,41 @@
+## Windows / Visual Studio / .NET
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+*.csproj.user
+launchSettings.json.bak
+
+## 构建产物
+[Bb]uild/
+[Pp]ublish/
+*.exe
+*.dll
+!Assets/**/*.dll
+*.pdb
+*.cache
+*.log
+
+## NuGet
+*.nupkg
+*.snupkg
+.nuget-packages/
+
+## 本地 nuget.config（globalPackagesFolder 指向本机绝对路径，勿提交）
+nuget.config
+
+## 数据目录（不进仓库）
+.amcl/
+*.jsa
+
+## 系统垃圾
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

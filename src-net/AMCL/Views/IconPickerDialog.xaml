@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="AMCL.Views.IconPickerDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:AMCL.Helpers"
+    Title="更换实例图标"
+    CloseButtonText="取消"
+    DefaultButton="Close">
+
+    <StackPanel Width="540" Spacing="10">
+        <TextBlock Text="预设图标（点一下即应用）" FontSize="12" Opacity="0.6" />
+        <GridView x:Name="PresetGrid" Height="148" SelectionMode="None"
+                  IsItemClickEnabled="True" ItemClick="Preset_Click"
+                  HorizontalAlignment="Stretch">
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="helpers:IconPreset">
+                    <StackPanel Width="66" Spacing="4" Padding="2">
+                        <Image Source="{x:Bind Thumb}" Width="40" Height="40"
+                               HorizontalAlignment="Center"
+                               ToolTipService.ToolTip="{x:Bind Name}" />
+                        <TextBlock Text="{x:Bind Name}" FontSize="11" Opacity="0.75"
+                                   HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DataTemplate>
+            </GridView.ItemTemplate>
+        </GridView>
+
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox x:Name="QueryBox" Width="190" FontSize="12" Height="32"
+                     PlaceholderText="Modrinth 搜索词" />
+            <Button x:Name="ModrinthButton" Content="搜图标" Click="SearchModrinth_Click" />
+            <Button Content="从文件选…" Click="PickFile_Click" />
+            <ProgressRing x:Name="Busy" Width="16" Height="16" IsActive="False"
+                          VerticalAlignment="Center" />
+        </StackPanel>
+
+        <TextBlock x:Name="HintText" FontSize="11" Opacity="0.55"
+                   TextTrimming="CharacterEllipsis" />
+
+        <GridView x:Name="OnlineGrid" Height="148" SelectionMode="None"
+                  IsItemClickEnabled="True" ItemClick="Online_Click"
+                  Visibility="Collapsed">
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="helpers:IconPreset">
+                    <StackPanel Width="66" Spacing="4" Padding="2">
+                        <Image Source="{x:Bind Thumb}" Width="40" Height="40"
+                               HorizontalAlignment="Center"
+                               ToolTipService.ToolTip="{x:Bind Name}" />
+                        <TextBlock Text="{x:Bind Name}" FontSize="11" Opacity="0.75"
+                                   HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DataTemplate>
+            </GridView.ItemTemplate>
+        </GridView>
+    </StackPanel>
+</ContentDialog>

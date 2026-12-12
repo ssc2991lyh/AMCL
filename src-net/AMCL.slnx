@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/AMCL.Core.Smoke/AMCL.Core.Smoke.csproj" />
+  </Folder>
+  <Project Path="AMCL/AMCL.csproj" />
+</Solution>

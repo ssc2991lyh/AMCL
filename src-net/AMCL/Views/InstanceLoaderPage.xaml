@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="AMCL.Views.InstanceLoaderPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vm="using:AMCL.ViewModels"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <Style x:Key="CardBorderStyle" TargetType="Border">
+            <Setter Property="Padding" Value="18,14" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <Grid Grid.Row="0" Padding="18,10,24,10" ColumnSpacing="12"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Button Grid.Column="0" Click="Back_Click" Padding="8,6"
+                    Background="Transparent" BorderThickness="0"
+                    ToolTipService.ToolTip="返回实例详情">
+                <FontIcon Glyph="&#xE72B;" FontSize="14" />
+            </Button>
+
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{x:Bind VM.Title}" FontSize="20" FontWeight="SemiBold" />
+                <TextBlock Text="{x:Bind VM.Subtitle}" FontSize="12" Opacity="0.6"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" Padding="24,14,24,24" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="14" MaxWidth="820" HorizontalAlignment="Left">
+
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="这里装的是「这个实例」" FontSize="14" FontWeight="SemiBold" />
+                        <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
+                                   Text="选一个加载器和版本，启动器会装好并把这个实例切到新版本。原版目录不会被改动，随时可以换回来。&#x0a;只想要安装器 jar 带去别处用？去左侧「资源下载 → 安装」导出。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Padding="0"
+                        Visibility="{x:Bind VM.HasNoBaseVersion, Mode=OneWay}">
+                    <TextBlock Margin="18,14" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                               Text="无法从版本目录名识别出 Minecraft 底座版本，暂时不能自动安装加载器。" />
+                </Border>
+
+                <!-- 加载器列表 -->
+                <ListView x:Name="LoaderList" SelectionMode="Single"
+                          ItemsSource="{x:Bind VM.Rows}"
+                          SelectionChanged="LoaderList_SelectionChanged">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="0,0,0,8" />
+                            <Setter Property="MinHeight" Value="0" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LoaderRowViewModel">
+                            <Border Padding="16,12" CornerRadius="10"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Width="38" Height="38" CornerRadius="8"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            VerticalAlignment="Center">
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="17"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Display}" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Text="{x:Bind Detail, Mode=OneWay}" FontSize="11" Opacity="0.5"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Status, Mode=OneWay}"
+                                               FontSize="12" VerticalAlignment="Center"
+                                               Opacity="{x:Bind StatusOpacity, Mode=OneWay}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <!-- 版本选择 + 安装 -->
+                <Border Style="{StaticResource CardBorderStyle}"
+                        Visibility="{x:Bind VM.HasSelection, Mode=OneWay}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind VM.SelectedRow.Display, Mode=OneWay}"
+                                       FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="选一个版本，装好后实例会切过去"
+                                       FontSize="11" Opacity="0.55" />
+                        </StackPanel>
+
+                        <ComboBox x:Name="VersionCombo" Grid.Column="1" MinWidth="220"
+                                  DisplayMemberPath="Version"
+                                  SelectionChanged="VersionCombo_SelectionChanged"
+                                  PlaceholderText="选择版本" />
+
+                        <Button Grid.Column="2" Content="安装到这个实例"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Padding="20,7" VerticalAlignment="Center"
+                                Command="{x:Bind VM.InstallCommand}" />
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="{x:Bind VM.StatusText, Mode=OneWay}" FontSize="12" Opacity="0.55"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

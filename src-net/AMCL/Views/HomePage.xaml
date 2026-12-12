@@ -1,0 +1,322 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="AMCL.Views.HomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vm="using:AMCL.ViewModels"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <!-- 深色半透明卡片上的次级按钮：默认 WinUI 按钮是浅灰底，压在上面很违和 -->
+        <Style x:Key="CardGhostButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Background" Value="#26FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal"/>
+                                    <VisualState x:Name="PointerOver">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.55" Duration="0"/>
+                                            <DoubleAnimation Storyboard.TargetName="ContentPresenter"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.75" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ContentPresenter"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.35" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"/>
+                            <Border x:Name="HoverLayer" Background="#3DFFFFFF"
+                                    CornerRadius="6" Opacity="0"/>
+                            <ContentPresenter x:Name="ContentPresenter"
+                                              Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 启动按钮：深色按压钮。内阴影用「顶暗底亮」渐变叠层模拟
+             （WinUI 无原生 InnerShadow，Win2D 不值当），叠层同圆角裁剪不溢出。 -->
+        <Style x:Key="LaunchButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal"/>
+                                    <VisualState x:Name="PointerOver">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="LaunchHover"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="LaunchHover"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0"/>
+                                            <DoubleAnimation Storyboard.TargetName="LaunchInset"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1.7" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="LaunchContent"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.35" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Border Background="#121A2C" BorderBrush="#24FFFFFF"
+                                    BorderThickness="1" CornerRadius="8"/>
+                            <Border Background="#1E2C46" CornerRadius="8" Opacity="0" x:Name="LaunchHover"/>
+                            <Border CornerRadius="8" x:Name="LaunchInset">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#59000000" Offset="0"/>
+                                        <GradientStop Color="#00000000" Offset="0.55"/>
+                                        <GradientStop Color="#14FFFFFF" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <ContentPresenter x:Name="LaunchContent"
+                                              Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Content="{TemplateBinding Content}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 「>」圆形按钮：同一套质感，真圆角 -->
+        <Style x:Key="LaunchArrowButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal"/>
+                                    <VisualState x:Name="PointerOver">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ArrowHover"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ArrowHover"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0"/>
+                                            <DoubleAnimation Storyboard.TargetName="ArrowInset"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1.7" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ArrowContent"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.35" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Border Background="#121A2C" BorderBrush="#24FFFFFF"
+                                    BorderThickness="1" CornerRadius="20"/>
+                            <Border Background="#1E2C46" CornerRadius="20" Opacity="0" x:Name="ArrowHover"/>
+                            <Border CornerRadius="20" x:Name="ArrowInset">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#59000000" Offset="0"/>
+                                        <GradientStop Color="#00000000" Offset="0.55"/>
+                                        <GradientStop Color="#14FFFFFF" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <TextBlock x:Name="ArrowContent" Text="&#x003E;" FontSize="16"
+                                       FontWeight="SemiBold" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+
+    <Grid x:Name="RootGrid">
+        <Grid.ContextFlyout>
+            <MenuFlyout>
+                <MenuFlyoutItem Text="更换背景图..." Click="ChangeBackground_Click"/>
+                <MenuFlyoutItem Text="恢复默认背景" Click="ResetBackground_Click"/>
+            </MenuFlyout>
+        </Grid.ContextFlyout>
+
+        <!-- 背景层：自定义图 or 默认渐变（Minecraft 菜单风） -->
+        <Image Source="{x:Bind VM.BackgroundImage, Mode=OneWay}" Stretch="UniformToFill"
+               Visibility="{x:Bind VM.HasBackground, Mode=OneWay}"/>
+        <Border Visibility="{x:Bind VM.HasNoBackground, Mode=OneWay}">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
+                    <GradientStop Color="#FF1B2838" Offset="0"/>
+                    <GradientStop Color="#FF0F1620" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+
+        <!-- 底部暗渐变：保证卡片文字在任何背景图上可读 -->
+        <Border VerticalAlignment="Bottom" Height="240" IsHitTestVisible="False">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#00000000" Offset="0"/>
+                    <GradientStop Color="#B3000000" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+
+        <!--
+          原来这里有个居中的大「AMCL」字标 +「右键空白处可更换背景图」提示。
+          哥哥 2026-11-13 标注「删除」——主页留白更干净，背景图操作走右键菜单即可。
+        -->
+
+        <!-- 左下：玩家卡片（点击进账户管理页）+ 旁边小箭头弹快速切换 -->
+        <StackPanel Orientation="Horizontal" Spacing="8"
+                    HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="28,0,0,24">
+            <Button Padding="16,12" MinWidth="0" MinHeight="0"
+                    CornerRadius="12" Background="#CC141E30"
+                    BorderBrush="#33FFFFFF" BorderThickness="1"
+                    Click="OpenAccounts_Click"
+                    ToolTipService.ToolTip="打开账户管理">
+                <StackPanel Orientation="Horizontal" Spacing="14">
+                    <Border Width="56" Height="56" CornerRadius="28"
+                            Background="{x:Bind VM.AvatarBrush, Mode=OneWay}">
+                        <Grid>
+                            <Image Source="{x:Bind VM.AvatarSource, Mode=OneWay}" Stretch="Fill"
+                                   Visibility="{x:Bind VM.HasAvatar, Mode=OneWay}"/>
+                            <TextBlock Text="{x:Bind VM.AvatarLetter, Mode=OneWay}" FontSize="22" FontWeight="Bold"
+                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Visibility="{x:Bind VM.NoAvatar, Mode=OneWay}"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{x:Bind VM.PlayerName, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
+                        <TextBlock Text="{x:Bind VM.LoginBadge, Mode=OneWay}" FontSize="12" Foreground="White" Opacity="0.65"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+
+            <Button Width="40" Height="40" Padding="0" CornerRadius="20" VerticalAlignment="Center"
+                    Background="#CC141E30" BorderBrush="#33FFFFFF" BorderThickness="1"
+                    ToolTipService.ToolTip="快速切换账号">
+                <Button.Flyout>
+                    <Flyout x:Name="AccountFlyout" Placement="Top">
+                        <StackPanel Width="300" Spacing="10">
+                            <TextBlock Text="账号" FontWeight="SemiBold"/>
+                            <ListView x:Name="AccountList" MaxHeight="220"
+                                      ItemsSource="{x:Bind VM.Accounts, Mode=OneWay}"
+                                      SelectionChanged="AccountList_SelectionChanged">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:AccountItemViewModel">
+                                        <Grid ColumnSpacing="10" Padding="4,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{x:Bind Subtitle}" FontSize="12" Opacity="0.6"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="使用中" FontSize="12"
+                                                       Foreground="#FF7FB2FF" VerticalAlignment="Center"
+                                                       Visibility="{x:Bind IsCurrent}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="＋ 添加账户" Click="AddAccount_Click"/>
+                                <Button Content="管理账户" Click="OpenAccounts_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+                <FontIcon Glyph="&#xE70D;" FontSize="12" Foreground="White"/>
+            </Button>
+        </StackPanel>
+
+        <!-- 右下：启动栏 -->
+        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="0,0,28,24" Padding="18,14" CornerRadius="12" MinWidth="280"
+                Background="#CC141E30" BorderBrush="#33FFFFFF" BorderThickness="1">
+            <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="启动实例" FontSize="13" Foreground="White" Opacity="0.65" VerticalAlignment="Center"/>
+                    <ProgressRing Width="16" Height="16" IsActive="{x:Bind VM.IsBusy, Mode=OneWay}"
+                                  Visibility="{x:Bind VM.IsBusy, Mode=OneWay}" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock Text="{x:Bind VM.InstanceName, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
+                <TextBlock Text="{x:Bind VM.InstanceSub, Mode=OneWay}" FontSize="12" Foreground="White" Opacity="0.6"/>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Content="启 动" Height="40"
+                            Style="{StaticResource LaunchButtonStyle}"
+                            Command="{x:Bind VM.LaunchSelectedCommand, Mode=OneWay}"
+                            IsEnabled="{x:Bind VM.CanLaunch, Mode=OneWay}"/>
+                    <Button Grid.Column="1"
+                            Style="{StaticResource LaunchArrowButtonStyle}"
+                            Command="{x:Bind VM.OpenInstancesCommand, Mode=OneWay}"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Page>

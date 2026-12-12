@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="AMCL.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:core="using:AMCL.Core"
+    mc:Ignorable="d">
+
+    <ScrollViewer Padding="24">
+        <StackPanel Spacing="20" MaxWidth="640">
+            <TextBlock Text="设置" FontSize="24" FontWeight="SemiBold"/>
+
+            <!-- Java 运行时（已迁移到独立页面） -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Java 运行时" FontWeight="SemiBold"/>
+                    <TextBlock Text="已经独立成「Java 管理」页：扫描全部 Java、添加自定义路径、设默认项都在那边做，这里不再重复。" Opacity="0.7" TextWrapping="Wrap"/>
+                    <TextBlock Text="{x:Bind VM.JavaStatusText, Mode=OneWay}" Opacity="0.8"/>
+                    <Button Content="打开 Java 管理" Click="OpenJavaPage_Click" HorizontalAlignment="Left"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 下载镜像 -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="下载源（BMCLAPI 镜像）" FontWeight="SemiBold"/>
+                    <TextBlock Text="镜像健康时走镜像加速；探测失败或下载失败自动熔断并回退 Mojang 官方源，无需干预。" Opacity="0.7" TextWrapping="Wrap"/>
+                    <TextBlock Text="{x:Bind VM.MirrorStatusText, Mode=OneWay}" Opacity="0.8"/>
+                    <Button Content="重新探测" Command="{x:Bind VM.ProbeMirrorCommand}" HorizontalAlignment="Left"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 默认内存 -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="新建实例默认内存" FontWeight="SemiBold"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <NumberBox Value="{x:Bind VM.DefaultMemoryMb, Mode=TwoWay}"
+                                   SmallChange="512" LargeChange="1024" Minimum="1024" Maximum="16384"/>
+                        <TextBlock Text="MB" VerticalAlignment="Center" Opacity="0.7"/>
+                    </StackPanel>
+                    <TextBlock Text="老机型（4GB 内存）建议 1024-2048；8GB+ 可到 4096-8192。" Opacity="0.6" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 启动行为 -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="启动行为" FontWeight="SemiBold"/>
+                    <ToggleSwitch Header="启动游戏后自动最小化主窗口" IsOn="{x:Bind VM.MinimizeOnLaunch, Mode=TwoWay}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 启动后自动进入服务器 -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="启动后自动进入服务器" FontWeight="SemiBold"/>
+                    <TextBlock Text="填服务器地址（IP 或域名，可带端口）。1.19.4 及以上走 QuickPlay 直接进服，旧版本走 --server/--port。留空则只启动游戏、停在主菜单。" Opacity="0.7" TextWrapping="Wrap"/>
+                    <TextBox Text="{x:Bind VM.ServerAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             PlaceholderText="例如 mc.hypixel.net 或 192.168.1.10:25565"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 自定义 JVM 参数 -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="自定义 JVM 参数（高级）" FontWeight="SemiBold"/>
+                    <TextBlock Text="空格分隔，追加在内置调优参数之后；同名参数（如 -Xmx）以你填的为准。留空 = 用内置调优组（GC 按 Java 版本自动选 ZGC / G1，编码与 Log4j 防御参考 PCL）。" Opacity="0.7" TextWrapping="Wrap"/>
+                    <TextBox Text="{x:Bind VM.CustomJvmArgs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             PlaceholderText="例如 -XX:+UseZGC -Xmx4G"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 主页背景图 -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="主页背景图" FontWeight="SemiBold"/>
+                    <TextBlock Text="主页支持自定义背景图（png / jpg / webp / bmp）。选定的图会复制到数据目录，原文件后续可随意挪动。在主页右键空白处也可直接更换。" Opacity="0.7" TextWrapping="Wrap"/>
+                    <TextBlock Text="{x:Bind VM.BackgroundStatus, Mode=OneWay}" Opacity="0.8"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="更换背景图..." Click="BrowseBackground_Click"/>
+                        <Button Content="恢复默认" Command="{x:Bind VM.ResetBackgroundImageCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Littleskin / Yggdrasil 外置登录（地址固定，只做展示） -->
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Littleskin（Yggdrasil 外置登录）" FontWeight="SemiBold"/>
+                    <TextBlock Text="LittleSkin 的 API 根是固定的，不需要也不能改。想用别的 Blessing Skin 皮肤站，在登录对话框的「自定义」页填该站地址即可——站点会跟着账号一起保存。"
+                               Opacity="0.7" TextWrapping="Wrap"/>
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            CornerRadius="6" Padding="10,7" HorizontalAlignment="Left">
+                        <TextBlock Text="{x:Bind VM.YggdrasilRootText}"
+                                   FontFamily="Consolas" FontSize="12" IsTextSelectionEnabled="True"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- 保存 + 关于 -->
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="保存设置" Click="Save_Click"/>
+                <TextBlock Text="{x:Bind VM.SaveHint, Mode=OneWay}" VerticalAlignment="Center" Opacity="0.7"/>
+            </StackPanel>
+
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="关于" FontWeight="SemiBold"/>
+                    <TextBlock Text="{x:Bind VM.AboutText, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.8"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

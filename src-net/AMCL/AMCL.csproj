@@ -1,0 +1,119 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>AMCL</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
+    <Platforms>x86;x64;ARM64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\SplashScreen.scale-200.png" />
+    <Content Include="Assets\LockScreenLogo.scale-200.png" />
+    <Content Include="Assets\Square150x150Logo.scale-200.png" />
+    <Content Include="Assets\Square44x44Logo.scale-200.png" />
+    <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
+    <Content Include="Assets\Square44x44Logo.targetsize-48_altform-lightunplated.png" />
+    <Content Include="Assets\StoreLogo.png" />
+    <!-- AppIcon.ico 不再走 Content：它已改为 EmbeddedResource（见下）。
+         ⚠️ 同一文件同时是 Content 和 EmbeddedResource 时，Copy 任务的并行分区
+         会出现「同源同目标」双写，实测直接把 MSBuild 干成 Stack overflow、静默不产出（2026-11-13）。 -->
+    <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+  </ItemGroup>
+
+  <!-- 离线账号默认皮肤（Steve/Alex，照搬 PCL McSkinSex 选择规则）：内嵌进程序集，合计约 4.5KB -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Skins\Steve.png" />
+    <EmbeddedResource Include="Assets\Skins\Alex.png" />
+  </ItemGroup>
+
+  <!-- authlib-injector（外置登录游戏内皮肤/会话必需，Apache-2.0）：
+       -javaagent 需要实体文件路径，启动时释放到 &lt;baseDir&gt;\authlib-injector.jar 再用。
+       内嵌保证离网可用；349KB 对单文件体积无感。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\authlib-injector.jar" />
+  </ItemGroup>
+
+  <!-- 应用图标也内嵌一份：单文件发布后 exe 旁边没有 Assets 目录，
+       AppWindow.SetIcon("Assets/AppIcon.ico") 会静默失败（窗口左上角空白方块）。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\AppIcon.ico" LogicalName="AMCL.Assets.AppIcon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <!--
+    Defining the "Msix" ProjectCapability here allows the Single-project MSIX Packaging
+    Tools extension to be activated for this project even if the Windows App SDK Nuget
+    package has not yet been restored.
+  -->
+  <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
+    <ProjectCapability Include="Msix"/>
+  </ItemGroup>
+
+  <!--
+    Microsoft.Windows.SDK.BuildTools.WinApp adds first-class support for
+    `dotnet run` on packaged WinUI apps: it hooks the .NET CLI Run target to
+    register a debug identity via the winapp CLI and launch the app with
+    package identity (AUMID).
+    Set <EnableWinAppRunSupport>false</EnableWinAppRunSupport> in a
+    <PropertyGroup> above to opt out.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.7.1" />
+    <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <!-- NativeAOT：PublishAot=true 时 SDK 自动拉对应版本 ILCompiler，勿显式引用（版本冲突警告） -->
+  </ItemGroup>
+
+  <!--
+    ===== 单文件绿色发布（unpackaged + self-contained + single-file）=====
+    注意：WinAppSDK 2.x 的 SingleFile.targets 强制 PublishSingleFile 时
+    EnableMsixTooling=true（.pri 资源生成走 MSIX 工具链）——与早期 1.x 调研结论相反，勿改 false。
+    WindowsPackageType=None 保证不走 MSIX 打包（unpackaged 路线）。
+  -->
+  <PropertyGroup>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <!-- 单文件内置压缩：首次启动解压到 %TEMP%\.net\（.NET single-file 固有行为） -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- PublishTrimmed 不显式设置：AOT 时由 PublishAot 隐含 true（显式 false 直接报错）；
+         非 AOT 回退线默认即 false，无需声明 -->
+  </PropertyGroup>
+
+  <!--
+    Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
+    Explorer "Package and Publish" context menu entry to be enabled for this project even if
+    the Windows App SDK Nuget package has not yet been restored.
+  -->
+  <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
+    <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
+  </PropertyGroup>
+
+  <!-- Publish Properties -->
+  <PropertyGroup>
+    <!-- AOT 自带全量预编译，R2R 冗余且组合下报警告，统一关 -->
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
+    <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">False</PublishReadyToRun>
+    <!-- NativeAOT：冲刺 20-50MB 体积目标。⚠️ 当前置 false：本机无 MSVC 链接器（ILC 需要
+         link.exe，来自 VS C++ 工作负载），AOT 编译直接失败。装好工具链后置 true 重发即可。
+         回退线 = JIT + 单文件压缩（约 110MB，功能完全一致，仅体积/启动速度有差）。 -->
+    <PublishAot>false</PublishAot>
+  </PropertyGroup>
+</Project>

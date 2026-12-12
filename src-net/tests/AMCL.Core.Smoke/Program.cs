@@ -1,0 +1,731 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json.Nodes;
+using AMCL.Core;
+using AMCL.Core.Auth;
+using AMCL.Core.ModLoaders;
+using AMCL.Core.Mods;
+using AMCL.Helpers;
+
+// AMCL Core 冒烟测试：不依赖 UI 与网络（网络项失败记 SKIP 不算 FAIL）。
+// 运行：dotnet run --project tests/AMCL.Core.Smoke
+
+var failed = 0;
+var skipped = 0;
+
+void Check(string name, bool ok, string? detail = null)
+{
+    if (ok)
+    {
+        Console.WriteLine($"[PASS] {name}{(detail != null ? $"  ({detail})" : "")}");
+    }
+    else
+    {
+        failed++;
+        Console.WriteLine($"[FAIL] {name}{(detail != null ? $"  ({detail})" : "")}");
+    }
+}
+
+void Skip(string name, string reason)
+{
+    skipped++;
+    Console.WriteLine($"[SKIP] {name}  ({reason})");
+}
+
+// ---------- 0. 调试入口：dotnet run --project tests/AMCL.Core.Smoke -- launch <实例名> ----------
+// 存在的意义：启动失败的现场只有 UI 里一句弹窗，GUI 又没法在沙箱里点。
+// 这条路径走的是和 UI 完全相同的 Core 链路（LaunchHelper），异常原样打出来。
+if (args.Length >= 2 && args[0].Equals("launch", StringComparison.OrdinalIgnoreCase))
+{
+    var services = new CoreServices(GameRoot.Resolve());
+    Console.WriteLine($"游戏根: {services.BaseDir}");
+    Console.WriteLine($"账号: {services.Auth.Current?.Name ?? "(未登录)"} " +
+                      $"type={services.Auth.Current?.LoginType.ToString() ?? "-"}");
+    var want = args[1];
+    var allInst = InstanceStore.Load(services.BaseDir).Where(i => i.Kind == InstanceKind.Java).ToList();
+    var target = allInst.FirstOrDefault(i => string.Equals(i.Name, want, StringComparison.OrdinalIgnoreCase));
+    if (target == null)
+    {
+        Console.WriteLine($"找不到实例「{want}」，可选：");
+        foreach (var i in allInst) Console.WriteLine("  " + i.Name);
+        return 2;
+    }
+    Console.WriteLine($"实例: {target.Name} version={target.VersionId} " +
+                      $"gameDir={target.GameDir ?? "(默认)"} java={target.JavaPath ?? "(自动)"}");
+    try
+    {
+        var r = await LaunchHelper.LaunchAsync(services, target,
+            new Progress<LaunchProgressInfo>(p =>
+                Console.WriteLine($"  [{p.Stage}] {p.Detail} {(p.Percent is { } pc ? pc.ToString("0%") : "")}")));
+        Console.WriteLine($"OK pid={r.Process.Id} gameDir={r.GameDir}");
+        Console.WriteLine("命令行: " + string.Join(" ", r.Command.Take(3)) + " …");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"FAIL {ex.GetType().Name}: {ex.Message}");
+        Console.WriteLine(ex.StackTrace);
+        for (var inner = ex.InnerException; inner != null; inner = inner.InnerException)
+            Console.WriteLine($"INNER {inner.GetType().Name}: {inner.Message}");
+    }
+    return 0;
+}
+
+// ---------- 1. 离线 UUID：对照 MC 服务端日志中 Mulq_ESt 的真实 UUID ----------
+var uuid = AuthManager.OfflineUuid("Mulq_ESt");
+Check("离线UUID v3 字节级对照",
+    uuid == "3db39c8f-db5b-3008-b332-24b840090091",
+    $"Mulq_ESt -> {uuid}");
+
+// ---------- 2. MirrorManager.toMirror 纯改写 ----------
+Check("toMirror launchermeta",
+    MirrorManager.ToMirror("https://launchermeta.mojang.com/mc/game/version_manifest.json")
+    == "https://bmclapi2.bangbang93.com/mc/game/version_manifest.json");
+Check("toMirror piston-meta",
+    MirrorManager.ToMirror("https://piston-meta.mojang.com/mc/game/version_manifest.json")
+    == "https://bmclapi2.bangbang93.com/mc/game/version_manifest.json");
+Check("toMirror libraries maven",
+    MirrorManager.ToMirror("https://libraries.minecraft.net/com/mojang/x.jar")
+    == "https://bmclapi2.bangbang93.com/maven/com/mojang/x.jar");
+Check("toMirror assets",
+    MirrorManager.ToMirror("https://resources.download.minecraft.net/ab/cdef")
+    == "https://bmclapi2.bangbang93.com/assets/ab/cdef");
+Check("toMirror 非官方原样返回",
+    MirrorManager.ToMirror("https://example.com/x") == "https://example.com/x");
+Check("toMirror null 安全",
+    MirrorManager.ToMirror(null) == null);
+
+// ---------- 3. MirrorManager.pick 分支 ----------
+Check("pick 非官方地址透传",
+    MirrorManager.Pick("https://example.com/x") == "https://example.com/x");
+
+// ---------- 4. JavaDetector.ParseMajor ----------
+Check("ParseMajor 1.8.0_301 -> 8",
+    JavaDetector.ParseMajor("java version \"1.8.0_301\"\nJava(TM) SE Runtime") == 8);
+Check("ParseMajor 17.0.2 -> 17",
+    JavaDetector.ParseMajor("openjdk version \"17.0.2\" 2022-01-18") == 17);
+Check("ParseMajor 21 -> 21",
+    JavaDetector.ParseMajor("openjdk version \"21\" 2023-09-19") == 21);
+Check("ParseMajor 无引号 -> 0",
+    JavaDetector.ParseMajor("garbage") == 0);
+Check("RequiredMajor 缺省按 8",
+    JavaDetector.RequiredMajor(null) == 8);
+Check("RequiredMajor 读 JSON",
+    JavaDetector.RequiredMajor(JsonNode.Parse("{\"javaVersion\":{\"majorVersion\":21}}") as JsonObject) == 21);
+
+// ---------- 5. InstanceStore / SettingsStore roundtrip ----------
+var tmp = Path.Combine(Path.GetTempPath(), "amcl-smoke-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(tmp);
+var instances = new List<GameInstance> { new() { Name = "测试实例", VersionId = "1.21.1", MemoryMb = 2048 } };
+InstanceStore.Save(tmp, instances);
+var loaded = InstanceStore.Load(tmp);
+Check("InstanceStore roundtrip",
+    loaded.Count == 1 && loaded[0].VersionId == "1.21.1" && loaded[0].Name == "测试实例");
+
+var settings = SettingsStore.Load(tmp);
+settings.DefaultMemoryMb = 4096;
+SettingsStore.Save(tmp, settings);
+Check("SettingsStore roundtrip", SettingsStore.Load(tmp).DefaultMemoryMb == 4096);
+
+// ---------- 6. JsonExtensions 容错 ----------
+var jo = JsonNode.Parse("{\"a\":{\"b\":\"c\"},\"n\":123,\"x\":\"y\"}") as JsonObject;
+Check("StrAt 点分路径", jo!.StrAt("a.b") == "c");
+Check("Long 数字", jo!.Long("n") == 123);
+Check("Long 缺失给默认", jo!.Long("missing", -1) == -1);
+Check("Str 缺失返回 null", jo!.Str("missing") == null);
+Check("At 深层缺失 null", jo!.At("no.such.path") == null);
+Check("Arr 缺失空数组", jo!.Arr("nope").Count == 0);
+
+// ---------- 7. AuthManager 持久化 roundtrip ----------
+var auth = new AuthManager(tmp);
+var acc = auth.LoginOffline("测试玩家");
+Check("LoginOffline 生成 UUID", acc.Uuid.Length == 36 && acc.Offline);
+var auth2 = new AuthManager(tmp);
+auth2.Load();
+Check("AuthManager roundtrip",
+    auth2.Current?.Name == "测试玩家" && auth2.Current?.Uuid == acc.Uuid);
+
+// ---------- 7.5 多账号 / 迁移 / Yggdrasil 账号建档 / 皮肤 URL ----------
+
+// NormalizeRoot：ALI 域名补全 + 完整地址原样 + 空值兜底
+Check("NormalizeRoot 域名补全",
+    YggdrasilClient.NormalizeRoot("littleskin.cn") == YggdrasilClient.LittleSkinRoot);
+Check("NormalizeRoot 完整地址原样",
+    YggdrasilClient.NormalizeRoot("https://littleskin.cn/api/yggdrasil") == YggdrasilClient.LittleSkinRoot);
+Check("NormalizeRoot 自定义路径保留",
+    YggdrasilClient.NormalizeRoot("https://myskin.example.com/yggdrasil")
+    == "https://myskin.example.com/yggdrasil");
+Check("NormalizeRoot 空值兜底",
+    YggdrasilClient.NormalizeRoot("") == YggdrasilClient.LittleSkinRoot);
+Check("NormalizeRoot 尾斜杠",
+    YggdrasilClient.NormalizeRoot("littleskin.cn/") == YggdrasilClient.LittleSkinRoot);
+
+// 多账号：登录两个 → 切换 → 持久化 → 移除回退
+var tmp3 = Path.Combine(Path.GetTempPath(), "amcl-smoke-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(tmp3);
+var auth3 = new AuthManager(tmp3);
+var a1 = auth3.LoginOffline("玩家甲");
+var a2 = auth3.LoginOffline("玩家乙");
+Check("多账号列表", auth3.Accounts.Count == 2);
+Check("当前=最后登录", auth3.Current?.Id == a2.Id);
+auth3.Switch(a1.Id);
+Check("Switch 生效", auth3.Current?.Id == a1.Id);
+var auth4 = new AuthManager(tmp3);
+auth4.Load();
+Check("多账号持久化",
+    auth4.Accounts.Count == 2 && auth4.Current?.Name == "玩家甲");
+auth4.Remove(a1.Id);
+Check("Remove 后回退首个",
+    auth4.Current?.Name == "玩家乙" && auth4.Accounts.Count == 1);
+
+// 旧版 auth.json 迁移
+var tmpLegacy = Path.Combine(Path.GetTempPath(), "amcl-smoke-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(tmpLegacy);
+File.WriteAllText(Path.Combine(tmpLegacy, "auth.json"),
+    """{"name":"老账号","uuid":"3db39c8f-db5b-3008-b332-24b840090091","offline":true}""");
+var authLegacy = new AuthManager(tmpLegacy);
+authLegacy.Load();
+Check("旧 auth.json 迁移",
+    authLegacy.Current?.Name == "老账号" && authLegacy.Accounts.Count == 1
+    && authLegacy.Current?.LoginType == LoginType.Offline
+    && File.Exists(Path.Combine(tmpLegacy, "accounts.json")));
+
+// Yggdrasil 账号建档（无网络，直接喂会话）+ 同角色刷新不重复建档
+var session = new YggdrasilSession { AccessToken = "tok-1", ClientToken = "ct-1" };
+var profile = new YggdrasilProfile
+{
+    Id = "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+    Name = "皮肤角色",
+};
+var accYg = auth4.LoginYggdrasil(session, profile, YggdrasilClient.LittleSkinRoot, "a@b.c");
+Check("Yggdrasil 账号建档",
+    accYg.LoginType == LoginType.Yggdrasil && accYg.AccessToken == "tok-1" && !accYg.Offline);
+var accYg2 = auth4.LoginYggdrasil(
+    new YggdrasilSession { AccessToken = "tok-2", ClientToken = "ct-1" },
+    profile, YggdrasilClient.LittleSkinRoot, "a@b.c");
+Check("Yggdrasil 同角色更新令牌不重复建档",
+    auth4.Accounts.Count == 2 && auth4.Current?.AccessToken == "tok-2");
+
+// 皮肤 URL 解析（textures 属性 base64 JSON）
+var texturesJson = """{"textures":{"SKIN":{"url":"https://littleskin.cn/textures/abc123"}}}""";
+profile.Properties = new List<YggdrasilProperty>
+{
+    new() { Name = "textures", Value = Convert.ToBase64String(Encoding.UTF8.GetBytes(texturesJson)) },
+};
+Check("ExtractSkinUrl 解析",
+    YggdrasilClient.ExtractSkinUrl(profile) == "https://littleskin.cn/textures/abc123");
+profile.Properties = new List<YggdrasilProperty> { new() { Name = "textures", Value = "!!not-base64!!" } };
+Check("ExtractSkinUrl 损坏容错", YggdrasilClient.ExtractSkinUrl(profile) == null);
+
+// 令牌临期判定
+Check("TokenExpired 临期判定",
+    (accYg2 with { ExpiresAt = 1 }).TokenExpired
+    && !(accYg2 with { ExpiresAt = 0 }).TokenExpired
+    && !(acc with { ExpiresAt = 1, LoginType = LoginType.Offline }).TokenExpired);
+
+Directory.Delete(tmp3, true);
+Directory.Delete(tmpLegacy, true);
+
+Directory.Delete(tmp, true);
+
+// ---------- 8. 网络相关（失败记 SKIP：沙箱代理不稳定，不算代码问题） ----------
+try
+{
+    var mirrorAlive = MirrorManager.IsAlive();
+    var picked = MirrorManager.Pick("https://launchermeta.mojang.com/mc/game/version_manifest.json");
+    var expect = mirrorAlive
+        ? "https://bmclapi2.bangbang93.com/mc/game/version_manifest.json"
+        : "https://launchermeta.mojang.com/mc/game/version_manifest.json";
+    Check("pick 与探测状态一致", picked == expect, $"mirrorAlive={mirrorAlive}");
+
+    var versions = new VersionManager(tmp).FetchVersionManifest();
+    Check("版本清单实拉", versions.Count > 100, $"{versions.Count} 个版本");
+}
+catch (Exception ex)
+{
+    Skip("网络项", ex.Message);
+}
+
+// ---------- 9. PCL2 ModLaunch 移植：Java 启动参数装配（2026-10-24） ----------
+var tmpPcl = Path.Combine(Path.GetTempPath(), "amcl-smoke-pcl-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(tmpPcl);
+static JsonObject? Jp(string json) => JsonNode.Parse(json) as JsonObject;
+
+var yggAcc = new Account("TestYgg", "069a79f444e94726a5befca90e38aaf5", false)
+{
+    LoginType = LoginType.Yggdrasil,
+    AccessToken = "fake-token",
+    YggdrasilRoot = "https://littleskin.cn/api/yggdrasil",
+    SkinUrl = "https://littleskin.cn/textures/fake",
+};
+var detail201 = Jp("""
+{"id":"1.20.1","mainClass":"net.minecraft.client.main.Main","releaseTime":"2023-06-12T12:34:36+00:00",
+ "arguments":{"game":[
+   {"rules":[{"action":"allow","features":{"is_demo_user":true}}],"value":"--demo"},
+   {"rules":[{"action":"allow","features":{"has_quick_plays_support":true}}],"value":["--quickPlayPath","${quickPlayPath}"]},
+   "--username","${auth_player_name}","--uuid","${auth_uuid}",
+   "--accessToken","${auth_access_token}","--userType","${user_type}" ]}}
+""")!;
+var detail112 = Jp("""
+{"id":"1.12.2","minecraftArguments":"--username ${auth_player_name} --uuid ${auth_uuid} --userProperties ${user_properties}","releaseTime":"2017-09-18T00:00:00+00:00"}
+""")!;
+var offlineAcc = new Account("Steve", "069a79f444e94726a5befca90e38aaf5", true);
+
+// 游戏参数：rules 结构 + token 替换
+var gArgs = GameLauncher.BuildGameArgs(detail201, "1.20.1", yggAcc, tmpPcl, tmpPcl, tmpPcl, "CP_TOKEN");
+Check("rules: features 参数被排除（--demo）", !gArgs.Contains("--demo"));
+Check("rules: features 参数被排除（--quickPlayPath，防字面量泄进游戏参数）",
+    !gArgs.Any(a => a.Contains("quickPlay", StringComparison.OrdinalIgnoreCase)));
+Check("token: auth_player_name/uuid/accessToken/user_type",
+    gArgs.Contains("TestYgg") && gArgs.Contains("069a79f444e94726a5befca90e38aaf5")
+    && gArgs.Contains("fake-token") && gArgs.Contains("mojang"));
+var legacyArgs = GameLauncher.BuildGameArgs(detail112, "1.12.2", offlineAcc, tmpPcl, tmpPcl, tmpPcl, "CP_TOKEN");
+Check("旧版 minecraftArguments token 替换（离线 userProperties={}）",
+    legacyArgs.Contains("Steve") && legacyArgs.Contains("{}"));
+
+// JVM 参数：Java 25 / 21 / 17 / 8 / 7 五档
+var encName = GameLauncher.ConsoleEncodingName();
+var j25 = GameLauncher.BuildJvmArgs(25, 2048, false, "CP", "NATIVES");
+Check("JVM25: ZGC + 无 ZGenerational（23+ 默认分代）",
+    j25.Contains("-XX:+UseZGC") && !j25.Contains("-XX:+ZGenerational"));
+Check("JVM25: CompactObjectHeaders（24+）+ COMPAT（18+）+ stdout.encoding（19+）",
+    j25.Contains("-XX:+UseCompactObjectHeaders") && j25.Contains("-Dfile.encoding=COMPAT")
+    && j25.Contains("-Dstdout.encoding=" + encName) && !j25.Any(a => a.StartsWith("-Dsun.stdout.encoding")));
+var j21 = GameLauncher.BuildJvmArgs(21, 4096, false, "CP", "NATIVES");
+Check("JVM21: ZGC + 显式 ZGenerational（21/22 需要）",
+    j21.Contains("-XX:+UseZGC") && j21.Contains("-XX:+ZGenerational"));
+var j17 = GameLauncher.BuildJvmArgs(17, 4096, false, "CP", "NATIVES");
+Check("JVM17: 非分代 ZGC + sun.stdout.encoding + 无 COMPAT",
+    j17.Contains("-XX:+UseZGC") && !j17.Contains("-XX:+ZGenerational")
+    && j17.Contains("-Dsun.stdout.encoding=" + encName) && !j17.Any(a => a.StartsWith("-Dfile.encoding")));
+var j8 = GameLauncher.BuildJvmArgs(8, 1024, false, "CP", "NATIVES");
+Check("JVM8: G1GC + 无 MaxPermSize（PermGen 已移除）",
+    j8.Contains("-XX:+UseG1GC") && !j8.Contains("-XX:MaxPermSize=512m"));
+var j7 = GameLauncher.BuildJvmArgs(7, 1024, false, "CP", "NATIVES");
+Check("JVM7: G1GC + MaxPermSize=512m（PCL 同款，仅 ≤7）",
+    j7.Contains("-XX:+UseG1GC") && j7.Contains("-XX:MaxPermSize=512m")
+    && j7.Contains("-XX:G1NewSizePercent=20") && j7.Contains("-XX:G1HeapRegionSize=32M"));
+Check("JVM 通用: Log4j 防御 + -Xmx + 新版无 HeapDumpPath",
+    j25.Contains("-Dlog4j2.formatMsgNoLookups=true") && j25.Contains("-Xmx2048M")
+    && !j25.Any(a => a.Contains("HeapDumpPath")));
+Check("JVM 旧版 MC: MojangTricks HeapDumpPath",
+    GameLauncher.BuildJvmArgs(17, 2048, true, "CP", "NATIVES").Any(a => a.Contains("HeapDumpPath")));
+
+// 自动进服（QuickPlay 分界）
+Check("QuickPlay: 1.20.1 → 是；1.12.2 → 否",
+    GameLauncher.SupportsQuickPlay(detail201) && !GameLauncher.SupportsQuickPlay(detail112));
+Check("QuickPlay: 无 releaseTime 按版本号兜底（1.19.3 否 / 1.19.4 / 1.20 是）",
+    !GameLauncher.SupportsQuickPlay(Jp("""{"id":"1.19.3"}""")!)
+    && GameLauncher.SupportsQuickPlay(Jp("""{"id":"1.19.4"}""")!)
+    && GameLauncher.SupportsQuickPlay(Jp("""{"id":"1.20"}""")!));
+var jn = new List<string>();
+GameLauncher.AddAutoJoinServer(jn, detail201, "mc.example.com:25555");
+Check("自动进服: 新版 → --quickPlayMultiplayer 带端口",
+    jn is ["--quickPlayMultiplayer", "mc.example.com:25555"]);
+var jo2 = new List<string>();
+GameLauncher.AddAutoJoinServer(jo2, detail112, "1.2.3.4");
+Check("自动进服: 旧版无端口 → 默认 25565", jo2 is ["--server", "1.2.3.4", "--port", "25565"]);
+var jo3 = new List<string>();
+GameLauncher.AddAutoJoinServer(jo3, detail112, "http://mc.example.com:1234/");
+Check("自动进服: 剥离 http:// 与结尾斜杠", jo3 is ["--server", "mc.example.com", "--port", "1234"]);
+var je = new List<string>();
+GameLauncher.AddAutoJoinServer(je, detail201, "  ");
+Check("自动进服: 空地址不加参数", je.Count == 0);
+
+// 自定义参数切分 + 去重
+Check("SplitArgs 切分去空 + 引号整体",
+    GameLauncher.SplitArgs(" -Xmx4G  -Dfoo=bar ") is ["-Xmx4G", "-Dfoo=bar"]
+    && GameLauncher.SplitArgs("\"-Da=b c\" -Xmx2G") is ["-Da=b c", "-Xmx2G"]);
+var dd = new List<string>
+{
+    "-Xmx2048M", "-Dlog4j2.formatMsgNoLookups=true", "-Xmx4096M", "-cp", "CP_PATH",
+    "-Dlog4j2.formatMsgNoLookups=true",
+};
+GameLauncher.DeduplicateFlags(dd);
+Check("DeduplicateFlags: 同名保留最后一次（自定义 -Xmx 覆盖内置，-X 族按 flag 名归键）",
+    dd is ["-Xmx4096M", "-cp", "CP_PATH", "-Dlog4j2.formatMsgNoLookups=true"]);
+
+// 离线默认皮肤选择（PCL McSkinSex XOR）+ 内嵌资源
+Check("McSkinSex: 全 1 → Steve；末位 2 → Alex；末位 b → Alex；非法 UUID 兜底 Steve",
+    DefaultSkins.ModelFor("11111111-1111-1111-1111-111111111111") == "Steve"
+    && DefaultSkins.ModelFor("11111111-1111-1111-1111-111111111112") == "Alex"
+    && DefaultSkins.ModelFor("00000000-0000-0000-0000-00000000000b") == "Alex"
+    && DefaultSkins.ModelFor("bad-uuid") == "Steve");
+Check("Steve/Alex PNG 内嵌资源可读",
+    DefaultSkins.SkinBytes("11111111-1111-1111-1111-111111111111") is { Length: > 1000 }
+    && DefaultSkins.SkinBytes("11111111-1111-1111-1111-111111111112") is { Length: > 1000 });
+
+// authlib-injector 释放（释放 + 复用不覆盖）
+var jar1 = AuthlibInjector.Ensure(tmpPcl);
+Check("authlib-injector.jar 释放 + 复用",
+    jar1 != null && new FileInfo(jar1).Length > 100000 && AuthlibInjector.Ensure(tmpPcl) == jar1);
+
+// Settings 新字段往返
+var pclSettings = new AppSettings { ServerAddress = " mc.test:25565 ", CustomJvmArgs = "-Xmx4G" };
+SettingsStore.Save(tmpPcl, pclSettings);
+var pclLoaded = SettingsStore.Load(tmpPcl);
+Check("settings.json 往返（ServerAddress/CustomJvmArgs）",
+    pclLoaded.ServerAddress == " mc.test:25565 " && pclLoaded.CustomJvmArgs == "-Xmx4G");
+
+Directory.Delete(tmpPcl, true);
+
+// ========== 模组加载器（Core/ModLoaders，纯逻辑部分） ==========
+Console.WriteLine();
+Console.WriteLine("== 10. 版本语义化排序 ==");
+Check("1.20.1 > 1.9.4（修字符串序 bug）", VersionCompare.Compare("1.20.1", "1.9.4") > 0);
+Check("1.20 < 1.20.1", VersionCompare.Compare("1.20", "1.20.1") < 0);
+Check("1.20.1 == 1.20.1", VersionCompare.Compare("1.20.1", "1.20.1") == 0);
+Check("1.21.4 > 1.21.1 > 1.21", VersionCompare.Compare("1.21.4", "1.21.1") > 0 && VersionCompare.Compare("1.21.1", "1.21") > 0);
+Check("1.20.1-rc1 < 1.20.1（预发布更低）", VersionCompare.Compare("1.20.1-rc1", "1.20.1") < 0);
+Check("0.24.0 > 0.20.0-beta.9", VersionCompare.Compare("0.24.0", "0.20.0-beta.9") > 0);
+
+Console.WriteLine();
+Console.WriteLine("== 11. 加载器枚举与版本解析 ==");
+Check("ModLoaderKinds 往返",
+    ModLoaderKinds.Parse("fabric") == ModLoaderKind.Fabric
+    && ModLoaderKinds.Parse("quilt") == ModLoaderKind.Quilt
+    && ModLoaderKinds.Parse("neoforge") == ModLoaderKind.NeoForge
+    && ModLoaderKinds.Parse("forge") == ModLoaderKind.Forge
+    && ModLoaderKinds.Parse(null) == ModLoaderKind.Vanilla
+    && ModLoaderKinds.Parse("garbage") == ModLoaderKind.Vanilla
+    && ModLoaderKind.Fabric.Id() == "fabric"
+    && ModLoaderKind.NeoForge.Display() == "NeoForge");
+
+var promosJson = """{"promos":{"1.20.1-recommended":"47.4.28","1.20.1-latest":"47.4.28","1.7.10-latest":"10.13.4.1614-1.7.10"}}""";
+Check("Forge 版本解析：recommended 优先 + MC 前缀拼接",
+    ForgeClient.ResolveForgeVersion(promosJson, "1.20.1") == "1.20.1-47.4.28");
+Check("Forge 旧版串自带 MC 后缀时原样用",
+    ForgeClient.ResolveForgeVersion(promosJson, "1.7.10") == "10.13.4.1614-1.7.10");
+try
+{
+    ForgeClient.ResolveForgeVersion(promosJson, "1.19.9");
+    Check("Forge 未收录版本抛错", false);
+}
+catch (IOException) { Check("Forge 未收录版本抛错", true); }
+
+Check("NeoForge 前缀推导（1.21.4→21.4. / 1.21→21.0.）",
+    ForgeClient.NeoForgePrefix("1.21.4") == "21.4." && ForgeClient.NeoForgePrefix("1.21") == "21.0.");
+var nfMeta = """{"versioning":{"latest":"21.4.10","versions":["20.2.30","21.0.5","21.4.10","21.4.9","21.3.5"]}}""";
+Check("NeoForge 取该 MC 版本最高版",
+    ForgeClient.ResolveNeoForgeVersion(nfMeta, "1.21.4") == "21.4.10"
+    && ForgeClient.ResolveNeoForgeVersion(nfMeta, "1.20.2") == "20.2.30");
+Check("Forge/NeoForge installer URL 拼接",
+    ForgeClient.ForgeInstallerUrl("1.20.1-47.4.28")
+        == "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.28/forge-1.20.1-47.4.28-installer.jar"
+    && ForgeClient.NeoForgeInstallerUrl("21.4.10")
+        == "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.4.10/neoforge-21.4.10-installer.jar");
+
+Console.WriteLine();
+Console.WriteLine("== 12. Fabric/Quilt profile 合并 + maven 规范化 ==");
+// Fabric 风格列表：带 loader.stable；预览版不参与
+var fabricList = JsonNode.Parse("""
+[
+  {"loader":{"version":"0.15.7","stable":true}},
+  {"loader":{"version":"0.15.8","stable":false}},
+  {"loader":{"version":"0.14.9","stable":true}}
+]
+""") as JsonArray;
+Check("Fabric 取最新 stable（跳过 0.15.8 预览）",
+    ModLoaderClient.PickLatest(fabricList!, useStableFlag: true) == "0.15.7");
+
+// Quilt 风格列表：无 stable 标记，靠后缀过滤预览版
+var quiltList = JsonNode.Parse("""
+[
+  {"loader":{"version":"0.20.0-beta.9"}},
+  {"loader":{"version":"0.24.0"}},
+  {"loader":{"version":"0.23.1"}},
+  {"loader":{"version":"0.23.0-rc.1"}}
+]
+""") as JsonArray;
+Check("Quilt 无 stable 标记：过滤 beta/rc 取最高",
+    ModLoaderClient.PickLatest(quiltList!, useStableFlag: false) == "0.24.0");
+
+var vanilla = JsonNode.Parse("""
+{"id":"1.20.1","mainClass":"net.minecraft.client.main.Main",
+ "arguments":{"game":["--username","${auth_player_name}"],"jvm":[]},
+ "libraries":[{"name":"com.mojang:brigadier:1.1.8","downloads":{"artifact":{"path":"com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar","url":"https://libraries.minecraft.net/com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar"}}}],
+ "assetIndex":{"id":"1.20.1"},"inheritsFrom":"ignored-if-any"}
+""") as JsonObject;
+var fabricProfile = JsonNode.Parse("""
+{"id":"fabric-loader-0.15.7-1.20.1","inheritsFrom":"1.20.1",
+ "mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient",
+ "arguments":{"game":[],"jvm":["-DFabricMcEmu= net.minecraft.client.main.Main "]},
+ "libraries":[{"name":"org.ow2.asm:asm:9.6","url":"https://maven.fabricmc.net/"}]}
+""") as JsonObject;
+var merged = ModLoaderClient.MergeProfile(vanilla!, fabricProfile!, "fabric-loader-0.15.7-1.20.1");
+Check("合并：id/mainClass 换成 loader 的",
+    merged.Str("id") == "fabric-loader-0.15.7-1.20.1"
+    && merged.Str("mainClass") == "net.fabricmc.loader.impl.launch.knot.KnotClient");
+Check("合并：inheritsFrom 已消解", merged["inheritsFrom"] == null);
+Check("合并：libraries 追加且不丢 vanilla 的", merged.Arr("libraries").Count == 2);
+var asm = merged.Arr("libraries")[1] as JsonObject;
+Check("maven name 风格规范化：path/url 推导正确",
+    asm!.StrAt("downloads.artifact.path") == "org/ow2/asm/asm/9.6/asm-9.6.jar"
+    && asm.StrAt("downloads.artifact.url") == "https://maven.fabricmc.net/org/ow2/asm/asm/9.6/asm-9.6.jar");
+Check("合并：vanilla 游戏参数保留（fabric 的 game 为空不重复加）",
+    (merged["arguments"] as JsonObject)!.Arr("game").Count == 2);
+var vanillaAlreadyNormalized = merged.Arr("libraries")[0] as JsonObject;
+Check("新式 downloads.artifact 库不被重复规范化",
+    vanillaAlreadyNormalized!.StrAt("downloads.artifact.path") == "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar");
+
+// ========== 皮肤 / 披风像素拼装（Helpers/SkinRenderer 纯函数，不碰 WinRT 实例） ==========
+Console.WriteLine();
+Console.WriteLine("== 皮肤渲染：16×32 格全身拼装 ==");
+
+SkinPixels NewSkin(int w, int h) => new(new byte[w * h * 4], w, h);
+
+void Paint(SkinPixels s, int x0, int y0, int bw, int bh, byte b, byte g, byte r)
+{
+    for (var y = y0; y < y0 + bh; y++)
+    for (var x = x0; x < x0 + bw; x++)
+    {
+        var i = (y * s.Width + x) * 4;
+        s.Data[i] = b;
+        s.Data[i + 1] = g;
+        s.Data[i + 2] = r;
+        s.Data[i + 3] = 255;
+    }
+}
+
+bool PixelIs(byte[] px, int w, int x, int y, byte b, byte g, byte r)
+{
+    var i = (y * w + x) * 4;
+    return px[i] == b && px[i + 1] == g && px[i + 2] == r && px[i + 3] == 255;
+}
+
+// 现代 64×64：六个部位各给一个独有颜色，验证落到 16×32 网格的正确格子
+// ⚠️ 坐标必须是各肢块的「正面」：右臂(44,20) 左臂(36,52) 右腿(4,20) 左腿(20,52)。
+//    旧实现写成 (40,16)/(32,48)/(0,16)/(16,48)，取到顶面与侧面交界 → 立绘错位（2026-11-13 修）。
+var modern = NewSkin(64, 64);
+Paint(modern, 8, 8, 8, 8, 10, 20, 30);       // 头
+Paint(modern, 20, 20, 8, 12, 40, 50, 60);    // 身体
+Paint(modern, 44, 20, 4, 12, 70, 80, 90);    // 右臂正面
+Paint(modern, 36, 52, 4, 12, 100, 110, 120); // 左臂正面
+Paint(modern, 4, 20, 4, 12, 130, 140, 150);  // 右腿正面
+Paint(modern, 20, 52, 4, 12, 160, 170, 180); // 左腿正面
+
+// 反例：把旧实现误用的坐标涂成杂色。若有人把 UV 改回去，下面的断言必然失败。
+Paint(modern, 40, 16, 4, 12, 1, 1, 1);    // 右臂顶面/侧面
+Paint(modern, 32, 48, 4, 12, 2, 2, 2);    // 左臂顶面/侧面
+Paint(modern, 0, 16, 4, 12, 3, 3, 3);     // 右腿顶面/侧面
+Paint(modern, 16, 48, 4, 12, 4, 4, 4);    // 左腿顶面/侧面
+
+var body = SkinRenderer.TryCompositeBody(modern, 1);
+Check("全身输出 16×32 格", body != null && body!.Length == 16 * 32 * 4);
+Check("头落在格 (4,0)", PixelIs(body!, 16, 4, 0, 10, 20, 30));
+Check("身体落在格 (4,8)", PixelIs(body!, 16, 4, 8, 40, 50, 60));
+Check("右臂落在格 (0,8)", PixelIs(body!, 16, 0, 8, 70, 80, 90));
+Check("左臂落在格 (12,8)", PixelIs(body!, 16, 12, 8, 100, 110, 120));
+Check("右腿落在格 (4,20)", PixelIs(body!, 16, 4, 20, 130, 140, 150));
+Check("左腿落在格 (8,20)", PixelIs(body!, 16, 8, 20, 160, 170, 180));
+Check("腿外侧留空（格 (0,20) 透明）", body![(20 * 16 + 0) * 4 + 3] == 0);
+Check("右臂没吃到顶面杂色", !PixelIs(body!, 16, 0, 8, 1, 1, 1));
+Check("左腿没吃到侧面杂色", !PixelIs(body!, 16, 8, 20, 4, 4, 4));
+
+var headPx = SkinRenderer.TryCompositeHead(modern, 8);
+Check("头像 8×8 且取头区颜色", headPx != null && headPx!.Length == 8 * 8 * 4
+    && PixelIs(headPx, 8, 0, 0, 10, 20, 30));
+
+Paint(modern, 40, 8, 8, 8, 200, 210, 220); // 帽子层盖满
+var headHat = SkinRenderer.TryCompositeHead(modern, 8);
+Check("帽子层不透明时覆盖脸部", PixelIs(headHat!, 8, 0, 0, 200, 210, 220));
+
+// HD 皮肤：128×128 → g=2，坐标与输出同步翻倍
+var hd = NewSkin(128, 128);
+Paint(hd, 16, 16, 16, 16, 11, 22, 33);   // 头 ×2
+Paint(hd, 40, 40, 16, 24, 44, 55, 66);   // 身体 ×2
+var hdBody = SkinRenderer.TryCompositeBody(hd, 2);
+Check("HD 输出 32×64", hdBody != null && hdBody!.Length == 32 * 64 * 4);
+Check("HD 头在像素 (8,0)", PixelIs(hdBody!, 32, 8, 0, 11, 22, 33));
+Check("HD 身体在像素 (8,16)", PixelIs(hdBody!, 32, 8, 16, 44, 55, 66));
+
+// 64×32 旧格式：没有左肢贴图，左臂/左腿按右肢水平镜像
+var legacy = NewSkin(64, 32);
+Paint(legacy, 44, 20, 2, 12, 255, 0, 0); // 右臂左半：蓝
+Paint(legacy, 46, 20, 2, 12, 0, 0, 255); // 右臂右半：红
+var legacyBody = SkinRenderer.TryCompositeBody(legacy, 1);
+Check("64×32：右臂原样（左半蓝）", PixelIs(legacyBody!, 16, 0, 8, 255, 0, 0));
+Check("64×32：左臂镜像右臂（左半红）", PixelIs(legacyBody!, 16, 12, 8, 0, 0, 255));
+
+// 披风：裁 (1,1) 起 10×16 的正面区域
+var cape = NewSkin(64, 32);
+Paint(cape, 0, 0, 64, 32, 9, 9, 9);
+Paint(cape, 1, 1, 10, 16, 1, 2, 3);
+var capePx = SkinRenderer.TryCompositeCape(cape, 2, out var capeW, out var capeH);
+Check("披风裁正面并放大（20×32）", capePx != null && capeW == 20 && capeH == 32);
+Check("披风取 (1,1) 起的内容", PixelIs(capePx!, capeW, 0, 0, 1, 2, 3));
+
+// textures Base64 解析：SKIN / CAPE 同一份数据
+var texJson = """{"textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/abc"},"CAPE":{"url":"http://textures.minecraft.net/texture/cape1"}}}""";
+var texB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(texJson));
+var texProfile = new YggdrasilProfile
+{
+    Id = "x", Name = "y",
+    Properties = new List<YggdrasilProperty> { new() { Name = "textures", Value = texB64 } },
+};
+Check("ExtractSkinUrl 强转 https", YggdrasilClient.ExtractSkinUrl(texProfile) == "https://textures.minecraft.net/texture/abc");
+Check("ExtractCapeUrl 解析 CAPE", YggdrasilClient.ExtractCapeUrl(texProfile) == "https://textures.minecraft.net/texture/cape1");
+var skinOnly = new YggdrasilProfile
+{
+    Id = "x", Name = "y",
+    Properties = new List<YggdrasilProperty>
+    {
+        new() { Name = "textures", Value = Convert.ToBase64String(Encoding.UTF8.GetBytes("""{"textures":{"SKIN":{"url":"https://a/b"}}}""")) },
+    },
+};
+Check("没披风时 ExtractCapeUrl 返回 null", YggdrasilClient.ExtractCapeUrl(skinOnly) == null);
+Check("没披风时皮肤照常解析", YggdrasilClient.ExtractSkinUrl(skinOnly) == "https://a/b");
+
+// ---------- ModScanner：读 fabric.mod.json / 启停靠改扩展名 ----------
+var modRoot = Path.Combine(Path.GetTempPath(), "amcl-smoke-" + Guid.NewGuid().ToString("N"));
+var modsDir = Path.Combine(modRoot, "mods");
+Directory.CreateDirectory(modsDir);
+try
+{
+    // 造一个最小 Fabric 模组 jar（只有元数据，不需要真能跑）
+    var jarPath = Path.Combine(modsDir, "example-mod-1.2.3.jar");
+    using (var zip = ZipFile.Open(jarPath, ZipArchiveMode.Create))
+    {
+        var entry = zip.CreateEntry("fabric.mod.json");
+        using var writer = new StreamWriter(entry.Open());
+        writer.Write("""{"schemaVersion":1,"id":"examplemod","name":"Example Mod","version":"1.2.3"}""");
+    }
+
+    // 坏 jar + 非 jar 文件：必须被静默跳过，不能抛
+    File.WriteAllText(Path.Combine(modsDir, "broken.jar"), "not a zip");
+    File.WriteAllText(Path.Combine(modsDir, "readme.txt"), "ignore me");
+
+    var mods = ModScanner.Scan(modsDir);
+    // .txt 不进列表；坏 jar 仍作为一条列出（读不到元数据就用文件名），关键是不崩
+    Check("ModScanner 列出 2 个 jar、跳过 .txt", mods.Count == 2, $"count={mods.Count}");
+    Check("坏 jar 用文件名兜底",
+        mods.Any(m => m.FileName == "broken.jar" && m.DisplayName == "broken.jar"));
+    var mod = mods.FirstOrDefault(m => m.FileName == "example-mod-1.2.3.jar");
+    Check("读 fabric.mod.json 的显示名", mod?.DisplayName == "Example Mod", mod?.DisplayName);
+    Check("读 fabric.mod.json 的版本", mod?.Version == "1.2.3", mod?.Version);
+    Check("读 fabric.mod.json 的 mod id", mod?.ModId == "examplemod", mod?.ModId);
+    Check("默认启用", mod?.Enabled == true && mod.IsDisabled == false);
+
+    var disabledPath = ModScanner.SetEnabled(mod!, false);
+    Check("禁用后文件名带 .disabled", disabledPath.EndsWith(".jar.disabled"),
+        Path.GetFileName(disabledPath));
+    Check("禁用后原 .jar 不存在", !File.Exists(jarPath));
+    var afterDisable = ModScanner.Scan(modsDir)
+        .FirstOrDefault(m => m.FileName == "example-mod-1.2.3.jar.disabled");
+    Check("重扫后状态是禁用", afterDisable?.Enabled == false && afterDisable.IsDisabled);
+
+    var enabledPath = ModScanner.SetEnabled(afterDisable!, true);
+    Check("重新启用后恢复 .jar", enabledPath.EndsWith(".jar") && !enabledPath.Contains("disabled"),
+        Path.GetFileName(enabledPath));
+    Check("重新启用后状态是启用", ModScanner.Scan(modsDir)
+        .FirstOrDefault(m => m.FileName == "example-mod-1.2.3.jar")?.Enabled == true);
+
+    Check("不存在的 mods 目录返回空列表",
+        ModScanner.Scan(Path.Combine(modRoot, "nope")).Count == 0);
+}
+finally
+{
+    try { Directory.Delete(modRoot, true); } catch { /* 清理失败不影响结论 */ }
+}
+
+// ---------- JavaStore：默认项持久化 / 非法路径拒绝 ----------
+var javaRoot = Path.Combine(Path.GetTempPath(), "amcl-smoke-java-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(javaRoot);
+try
+{
+    Check("新目录读出空配置", JavaStore.Load(javaRoot).DefaultPath == null
+        && JavaStore.Load(javaRoot).Entries.Count == 0);
+
+    // 注意：文件名要挑一个真的不以 java.exe 结尾的——"fake-java.exe" 也满足 EndsWith("java.exe")
+    var fakeJava = Path.Combine(javaRoot, "fake.exe");
+    File.WriteAllText(fakeJava, "not really java");
+    Check("加不起来的 exe 被拒", JavaStore.Add(javaRoot, fakeJava) != null);
+    Check("随便一个路径被拒", JavaStore.Add(javaRoot, Path.Combine(javaRoot, "nothing")) != null);
+
+    JavaStore.SetDefault(javaRoot, fakeJava);
+    Check("默认项落盘并转全路径",
+        JavaStore.Load(javaRoot).DefaultPath == Path.GetFullPath(fakeJava),
+        JavaStore.Load(javaRoot).DefaultPath);
+    JavaStore.SetDefault(javaRoot, null);
+    Check("取消默认后为空", JavaStore.Load(javaRoot).DefaultPath == null);
+
+    Check("NormalizeExe 拒绝非 java.exe", JavaStore.NormalizeExe(fakeJava) == null);
+    var fakeBin = Path.Combine(javaRoot, "bin");
+    Directory.CreateDirectory(fakeBin);
+    var fakeBinJava = Path.Combine(fakeBin, "java.exe");
+    File.WriteAllText(fakeBinJava, "stub");
+    Check("NormalizeExe 接受 java.exe 路径",
+        JavaStore.NormalizeExe(fakeBinJava) == fakeBinJava, JavaStore.NormalizeExe(fakeBinJava));
+    Check("NormalizeExe 接受 JDK 目录（自动补 bin\\java.exe）",
+        JavaStore.NormalizeExe(javaRoot) == fakeBinJava, JavaStore.NormalizeExe(javaRoot));
+}
+finally
+{
+    try { Directory.Delete(javaRoot, true); } catch { }
+}
+
+Console.WriteLine("== 16. 底座版本反解（资源下载 / 实例装加载器依赖它） ==");
+Check("原版版本号直接返回", BaseVersionResolver.Resolve("1.20.1") == "1.20.1",
+    BaseVersionResolver.Resolve("1.20.1"));
+Check("Fabric 版本目录名反解", BaseVersionResolver.Resolve("fabric-loader-0.16.10-1.21.1") == "1.21.1",
+    BaseVersionResolver.Resolve("fabric-loader-0.16.10-1.21.1"));
+Check("Quilt 版本目录名反解", BaseVersionResolver.Resolve("quilt-loader-0.27.1-1.20.4") == "1.20.4",
+    BaseVersionResolver.Resolve("quilt-loader-0.27.1-1.20.4"));
+Check("Forge 版本目录名反解", BaseVersionResolver.Resolve("1.20.1-forge-47.4.28") == "1.20.1",
+    BaseVersionResolver.Resolve("1.20.1-forge-47.4.28"));
+Check("NeoForge 版本号反解", BaseVersionResolver.Resolve("neoforge-21.1.80") == "1.21.1",
+    BaseVersionResolver.Resolve("neoforge-21.1.80"));
+Check("NeoForge 1.20.1 历史特例（47.1.x）",
+    BaseVersionResolver.Resolve("neoforge-47.1.106") == "1.20.1",
+    BaseVersionResolver.Resolve("neoforge-47.1.106"));
+Check("inheritsFrom 优先级最高",
+    BaseVersionResolver.Resolve("1.20.1-forge-47.4.28", "1.21.1") == "1.21.1");
+Check("识别不了的返回 null", BaseVersionResolver.Resolve("my-custom-pack") == null,
+    BaseVersionResolver.Resolve("my-custom-pack"));
+Check("空串安全", BaseVersionResolver.Resolve("") == null);
+
+Console.WriteLine("== 17. 加载器目录（资源下载页的分类元数据） ==");
+Check("Forge 需要选 MC 版本", LoaderCatalog.NeedsGameVersion(LoaderCatalog.Forge));
+Check("Cleanroom 不需要选 MC 版本（只有 1.12.2 一条线）",
+    !LoaderCatalog.NeedsGameVersion(LoaderCatalog.Cleanroom));
+Check("LiteLoader / LabyMod 没有安装器 jar",
+    !LoaderCatalog.HasInstallerJar(LoaderCatalog.LiteLoader)
+    && !LoaderCatalog.HasInstallerJar(LoaderCatalog.LabyMod));
+Check("Forge / Fabric 有安装器 jar",
+    LoaderCatalog.HasInstallerJar(LoaderCatalog.Forge)
+    && LoaderCatalog.HasInstallerJar(LoaderCatalog.Fabric));
+Check("官网地址非空（LiteLoader / LabyMod 的唯一动作）",
+    !string.IsNullOrEmpty(LoaderCatalog.Website(LoaderCatalog.LiteLoader))
+    && !string.IsNullOrEmpty(LoaderCatalog.Website(LoaderCatalog.LabyMod)));
+Check("展示名", LoaderCatalog.Display(LoaderCatalog.NeoForge) == "NeoForge");
+Check("NeoForge 前缀 1.21.4 -> 21.4.", LoaderCatalog.NeoForgePrefix("1.21.4") == "21.4.");
+Check("NeoForge 前缀 1.20.1 -> 47.1.（历史编号）",
+    LoaderCatalog.NeoForgePrefix("1.20.1") == "47.1.");
+Check("maven-metadata.xml 版本解析",
+    string.Join(",", LoaderCatalog.ParseMavenVersions(
+        "<metadata><versioning><versions><version>1.0</version><version>1.1</version></versions></versioning></metadata>"))
+    == "1.0,1.1");
+
+Console.WriteLine("== 18. 安装器导出说明（Fabric / Quilt 附带用法） ==");
+var hint = ModLoaderInstaller.BuildCommandHint("fabric", "fabric-installer-1.1.2.jar", "1.20.1", "0.16.10");
+Check("说明里带 jar 名", hint.Contains("fabric-installer-1.1.2.jar"));
+Check("说明里带 MC 版本", hint.Contains("1.20.1"));
+Check("说明里带加载器版本", hint.Contains("0.16.10"));
+Check("说明里给 java -jar 命令", hint.Contains("java -jar"));
+
+Console.WriteLine("== 19. Modrinth 下载落点 ==");
+Check("模组进 mods", ModrinthClient.TargetSubDir("mod") == "mods");
+Check("资源包进 resourcepacks", ModrinthClient.TargetSubDir("resourcepack") == "resourcepacks");
+Check("光影进 shaderpacks", ModrinthClient.TargetSubDir("shader") == "shaderpacks");
+Check("整合包不自动装", ModrinthClient.TargetSubDir("modpack") == null);
+Check("数据包不自动装（要选世界目录）", ModrinthClient.TargetSubDir("datapack") == null);
+Check("排序项含默认 relevance",
+    ModrinthClient.SortOrders.Any(s => s.Id == "relevance" && s.Label == "相关度"));
+Check("加载器首项是「不限」", ModrinthClient.Loaders[0].Id == "");
+
+Console.WriteLine();
+Console.WriteLine(failed == 0 && skipped == 0
+    ? "ALL SMOKE OK"
+    : failed == 0
+        ? $"SMOKE OK（{skipped} 项网络跳过）"
+        : $"{failed} FAILURES / {skipped} SKIPPED");
+return failed == 0 ? 0 : 1;

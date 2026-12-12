@@ -1,0 +1,371 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using AMCL.Core;
+using AMCL.Core.Auth;
+using AMCL.Helpers;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
+
+namespace AMCL.ViewModels;
+
+/// <summary>
+/// 账户管理页 VM：左侧账号列表 + 右侧详情（UUID / 皮肤全身 / 披风 / 账号操作）。
+/// 详情图走 SkinStore 缓存，切账号只重渲染不重下；「刷新」才会重新拉档案。
+/// </summary>
+public partial class AccountsViewModel : ObservableObject
+{
+    private readonly CoreServices _services;
+
+    /// <summary>UI 线程 dispatcher，构造时抓住（VM 在页面构造时于 UI 线程创建）。</summary>
+    private readonly DispatcherQueue? _dispatcher;
+
+    /// <summary>详情加载令牌：快速切账号时丢弃迟到的旧结果，避免图串号。</summary>
+    private int _loadToken;
+
+    public AccountsViewModel(CoreServices services)
+    {
+        _services = services;
+        _dispatcher = DispatcherQueue.GetForCurrentThread();
+        Refresh();
+    }
+
+    /// <summary>左侧列表。</summary>
+    public ObservableCollection<AccountItemViewModel> Accounts { get; } = new();
+
+    [ObservableProperty] private AccountItemViewModel? _selected;
+
+    // ---------- 详情字段 ----------
+
+    [ObservableProperty] private string _playerName = "";
+    [ObservableProperty] private string _accountSubtitle = "";
+    [ObservableProperty] private string _uuid = "";
+    [ObservableProperty] private bool _isCurrent;
+    [ObservableProperty] private string _statusText = "";
+    [ObservableProperty] private bool _isRefreshing;
+
+    [ObservableProperty] private SoftwareBitmapSource? _avatarSource;
+    [ObservableProperty] private string _avatarLetter = "?";
+    [ObservableProperty] private SolidColorBrush _avatarBrush = new(Windows.UI.Color.FromArgb(255, 92, 133, 214));
+
+    [ObservableProperty] private SoftwareBitmapSource? _bodySource;
+    [ObservableProperty] private string _skinHint = "";
+    [ObservableProperty] private SoftwareBitmapSource? _capeSource;
+    [ObservableProperty] private string _capeHint = "";
+
+    public bool HasSelection => Selected != null;
+    public bool NoSelection => Selected == null;
+    public bool HasAvatar => AvatarSource != null;
+    public bool NoAvatar => AvatarSource == null;
+    public bool HasBody => BodySource != null;
+    public bool NoBody => BodySource == null;
+    public bool HasCape => CapeSource != null;
+    public bool NoCape => CapeSource == null;
+
+    /// <summary>离线账号没有皮肤站，重新登录/打开皮肤站无意义。</summary>
+    public bool IsServiceAccount => Selected?.Model.LoginType != LoginType.Offline;
+
+    /// <summary>刷新按钮可用性：有选中且没在刷新（离线账号也允许，用于重算默认皮肤）。</summary>
+    public bool CanRefreshSkin => Selected != null && !IsRefreshing;
+
+    /// <summary>已经是当前账号时不用再点"设为当前"。</summary>
+    public bool CanSetCurrent => Selected != null && !IsCurrent;
+
+    public event Action? LoginRequested;
+    public event Action<string>? ErrorRaised;
+    public event Action<string>? InfoRaised;
+    /// <summary>账号被移除时通知 View 关掉残留的确认框/清空状态。</summary>
+    public event Action? AccountRemoved;
+
+    partial void OnSelectedChanged(AccountItemViewModel? value)
+    {
+        NotifyDetailFlags();
+        if (value == null)
+        {
+            ClearDetail();
+            return;
+        }
+        FillDetail(value.Model);
+    }
+
+    partial void OnIsCurrentChanged(bool value) => NotifyDetailFlags();
+
+    partial void OnIsRefreshingChanged(bool value) => NotifyDetailFlags();
+
+    /// <summary>选中/当前/刷新状态变化时统一刷新派生可见性与可用性。</summary>
+    private void NotifyDetailFlags()
+    {
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(NoSelection));
+        OnPropertyChanged(nameof(IsServiceAccount));
+        OnPropertyChanged(nameof(CanRefreshSkin));
+        OnPropertyChanged(nameof(CanSetCurrent));
+    }
+
+    partial void OnAvatarSourceChanged(SoftwareBitmapSource? value)
+    {
+        OnPropertyChanged(nameof(HasAvatar));
+        OnPropertyChanged(nameof(NoAvatar));
+    }
+
+    partial void OnBodySourceChanged(SoftwareBitmapSource? value)
+    {
+        OnPropertyChanged(nameof(HasBody));
+        OnPropertyChanged(nameof(NoBody));
+    }
+
+    partial void OnCapeSourceChanged(SoftwareBitmapSource? value)
+    {
+        OnPropertyChanged(nameof(HasCape));
+        OnPropertyChanged(nameof(NoCape));
+    }
+
+    // ---------- 列表 ----------
+
+    /// <summary>重建账号列表并保持原选中项（按 Id 找回）。</summary>
+    [RelayCommand]
+    private void Refresh()
+    {
+        var keepId = Selected?.Id ?? _services.Auth.Current?.Id;
+        Accounts.Clear();
+        var current = _services.Auth.Current;
+        foreach (var a in _services.Auth.Accounts)
+        {
+            var item = new AccountItemViewModel(a) { IsCurrent = current?.Id == a.Id };
+            Accounts.Add(item);
+            _ = item.LoadHeadAsync(_services);
+        }
+        Selected = Accounts.FirstOrDefault(i => i.Id == keepId) ?? Accounts.FirstOrDefault();
+    }
+
+    private void ClearDetail()
+    {
+        PlayerName = "";
+        AccountSubtitle = "";
+        Uuid = "";
+        IsCurrent = false;
+        AvatarSource = null;
+        BodySource = null;
+        CapeSource = null;
+        SkinHint = "";
+        CapeHint = "";
+        StatusText = "";
+    }
+
+    private void FillDetail(Account model)
+    {
+        _loadToken++; // 作废上一轮详情加载
+        PlayerName = model.Name;
+        AccountSubtitle = DescribeAccount(model);
+        Uuid = model.Uuid;
+        IsCurrent = _services.Auth.Current?.Id == model.Id;
+        StatusText = "";
+        AvatarLetter = AvatarFactory.LetterFor(model.Name);
+        AvatarBrush = AvatarFactory.BrushFor(model.Uuid);
+        OnPropertyChanged(nameof(IsServiceAccount));
+        _ = LoadImagesAsync(model);
+    }
+
+    /// <summary>"第三方账户 · LittleSkin" / "离线账户" / "微软账户"。</summary>
+    private static string DescribeAccount(Account model)
+    {
+        return model.LoginType switch
+        {
+            LoginType.Yggdrasil => $"第三方账户 · {SiteName(model.YggdrasilRoot)}",
+            LoginType.Microsoft => "微软账户",
+            _ => "离线账户 · 本地生成 UUID",
+        };
+    }
+
+    /// <summary>从 API 根取站点名：https://littleskin.cn/api/yggdrasil → LittleSkin。</summary>
+    private static string SiteName(string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root)) return "外置登录";
+        try
+        {
+            var host = new Uri(root).Host;
+            return host switch
+            {
+                var h when h.Contains("littleskin", StringComparison.OrdinalIgnoreCase) => "LittleSkin",
+                var h when h.Contains("mslmc", StringComparison.OrdinalIgnoreCase) => "MSL Skin",
+                _ => host,
+            };
+        }
+        catch
+        {
+            return "外置登录";
+        }
+    }
+
+    // ---------- 详情图 ----------
+
+    private async Task LoadImagesAsync(Account model)
+    {
+        var token = _loadToken;
+        var q = _dispatcher;
+        var baseDir = _services.AppDataDir; // 皮肤缓存跟账号走，不跟游戏目录走
+
+        AvatarSource = null;
+        BodySource = null;
+        CapeSource = null;
+        SkinHint = "";
+        CapeHint = model.CapeUrl == null ? "未设置披风" : "加载中…";
+
+        SoftwareBitmapSource? head = null, body = null, cape = null;
+        if (model.SkinUrl is { } skinUrl)
+        {
+            head = await SkinStore.LoadHeadAsync(q, baseDir, skinUrl, model.Uuid, 96);
+            body = await SkinStore.LoadBodyAsync(q, baseDir, skinUrl, model.Uuid, 10);
+        }
+        else if (model.LoginType == LoginType.Offline)
+        {
+            head = await SkinStore.LoadDefaultHeadAsync(q, model.Uuid, 96);
+            body = await SkinStore.LoadDefaultBodyAsync(q, model.Uuid, 10);
+        }
+
+        if (model.CapeUrl is { } capeUrl)
+            cape = await SkinStore.LoadCapeAsync(q, baseDir, capeUrl, model.Uuid, 10);
+
+        if (token != _loadToken) return; // 已切到别的账号，丢弃
+
+        AvatarSource = head;
+        BodySource = body;
+        CapeSource = cape;
+        SkinHint = body == null
+            ? model.LoginType == LoginType.Offline ? "默认皮肤渲染失败" : "该账号没有可用的皮肤贴图"
+            : $"{(model.SkinUrl != null ? "皮肤已同步" : "默认皮肤")} · 视图为正面拼装";
+        CapeHint = model.CapeUrl != null && cape == null ? "披风加载失败，可点刷新重试" : "";
+
+        DebugLog.Write($"account page {model.Name}: head={head != null} body={body != null} cape={cape != null}");
+    }
+
+    // ---------- 命令 ----------
+
+    [RelayCommand]
+    private void AddAccount() => LoginRequested?.Invoke();
+
+    [RelayCommand]
+    private void ReLogin() => LoginRequested?.Invoke();
+
+    [RelayCommand]
+    private void SetCurrent()
+    {
+        if (Selected is not { } item) return;
+        if (!_services.Auth.Switch(item.Id))
+        {
+            ErrorRaised?.Invoke("切换失败：该账号已不存在");
+            return;
+        }
+        IsCurrent = true;
+        Refresh();
+        InfoRaised?.Invoke($"已切换到「{item.Name}」");
+    }
+
+    /// <summary>移除账号（View 侧先弹确认）。</summary>
+    [RelayCommand]
+    private void RemoveAccount()
+    {
+        if (Selected is not { } item) return;
+        if (!_services.Auth.Remove(item.Id))
+        {
+            ErrorRaised?.Invoke("移除失败：该账号已不存在");
+            return;
+        }
+        Selected = null;
+        Refresh();
+        AccountRemoved?.Invoke();
+        InfoRaised?.Invoke($"已移除「{item.Name}」");
+    }
+
+    [RelayCommand]
+    private void CopyUuid()
+    {
+        if (string.IsNullOrEmpty(Uuid)) return;
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(Uuid);
+            Clipboard.SetContent(package);
+            StatusText = "UUID 已复制";
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("复制失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 重新拉角色档案里的皮肤 / 披风地址，清缓存后重渲染。
+    /// 离线账号没有档案可拉，只是重算 Steve/Alex。
+    /// </summary>
+    [RelayCommand]
+    private async Task RefreshSkinAsync()
+    {
+        if (Selected is not { } item || IsRefreshing) return;
+        var model = item.Model;
+        IsRefreshing = true;
+        StatusText = "正在刷新贴图…";
+        try
+        {
+            if (model.LoginType != LoginType.Offline && !string.IsNullOrWhiteSpace(model.YggdrasilRoot))
+            {
+                var profile = await YggdrasilClient.FetchProfileAsync(model.YggdrasilRoot!, model.Uuid);
+                if (profile == null)
+                    throw new YggdrasilException("角色档案未公开（皮肤站里把角色设为公开才能读取皮肤）");
+                var skinUrl = YggdrasilClient.ExtractSkinUrl(profile);
+                var capeUrl = YggdrasilClient.ExtractCapeUrl(profile);
+                var updated = _services.Auth.UpdateSkinInfo(model.Id, skinUrl, capeUrl);
+                SkinStore.Invalidate(_services.AppDataDir, model.Uuid);
+                if (updated != null)
+                {
+                    // 重建列表项（Model 是快照，换了 URL 必须换实例）
+                    var keepId = model.Id;
+                    Refresh();
+                    Selected = Accounts.FirstOrDefault(i => i.Id == keepId);
+                }
+                StatusText = "贴图已刷新";
+            }
+            else
+            {
+                SkinStore.Invalidate(_services.AppDataDir, model.Uuid);
+                FillDetail(model);
+                StatusText = "已重新渲染默认皮肤";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText = "";
+            ErrorRaised?.Invoke("刷新失败: " + ex.Message);
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
+    }
+
+    /// <summary>跳皮肤站的皮肤管理页（上传/换肤仍在站上做，启动器只读）。</summary>
+    [RelayCommand]
+    private void OpenProfilePage()
+    {
+        if (Selected is not { } item) return;
+        var root = item.Model.YggdrasilRoot;
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            ErrorRaised?.Invoke("该账号没有对应的皮肤站");
+            return;
+        }
+        try
+        {
+            var uri = new Uri(root);
+            var site = $"{uri.Scheme}://{uri.Host}";
+            Process.Start(new ProcessStartInfo(site) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorRaised?.Invoke("打开皮肤站失败: " + ex.Message);
+        }
+    }
+}

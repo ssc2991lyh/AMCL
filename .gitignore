@@ -1,0 +1,67 @@
+# Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# Java
+*.class
+*.log
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+hs_err_pid*
+replay_pid*
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+bin/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 运行时数据（启动器下载/生成）
+versions/
+libraries/
+run/
+logs/
+
+# ===== .NET / WinUI 主线（src-net）=====
+obj/
+_publish*/
+*.pdb
+*.cache
+
+# authlib-injector 是外置登录必需的内嵌资源，破例入库（上面 Java 段的 *.jar 会误伤）
+!src-net/AMCL/Assets/authlib-injector.jar
+
+# 开发期截图/日志/中间输出（源码仓库不需要）
+shot_err.txt
+link-search.txt
+nuget-cache.txt
+build.log
+new.log
+restore.log
+publish.log
+publish-aot.log
+amcl-run.out
+*.err.log

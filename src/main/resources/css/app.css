@@ -1,0 +1,102 @@
+/* AMCL 暖黄主题样式表：背景米白、主色暖黄 #F5B242、文字深棕 */
+
+.root-pane {
+    -fx-background-color: #FBF6EC;
+}
+
+/* 左侧导航 */
+.nav-pane {
+    -fx-background-color: #F5E6C8;
+    -fx-border-color: #E8D5A8;
+    -fx-border-width: 0 1 0 0;
+}
+
+.nav-title {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #8B5A2B;
+    -fx-padding: 0 0 8 0;
+}
+
+.nav-item {
+    -fx-background-color: transparent;
+    -fx-text-fill: #6B4A2B;
+    -fx-font-size: 14px;
+    -fx-alignment: center-left;
+    -fx-padding: 10 12;
+    -fx-background-radius: 6;
+    -fx-cursor: hand;
+}
+
+.nav-item:hover {
+    -fx-background-color: #F5B242;
+    -fx-text-fill: #FFFFFF;
+}
+
+.nav-item-selected {
+    -fx-background-color: #F5B242;
+    -fx-text-fill: #FFFFFF;
+}
+
+/* 中间区域 */
+.center-pane {
+    -fx-background-color: #FBF6EC;
+}
+
+.section-title {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #8B5A2B;
+}
+
+.info-text {
+    -fx-font-size: 14px;
+    -fx-text-fill: #6B4A2B;
+}
+
+/* 右侧状态卡片 */
+.side-pane {
+    -fx-background-color: #F5E6C8;
+    -fx-border-color: #E8D5A8;
+    -fx-border-width: 0 0 0 1;
+}
+
+.status-card {
+    -fx-background-color: #FFFDF7;
+    -fx-background-radius: 8;
+    -fx-border-color: #E8D5A8;
+    -fx-border-radius: 8;
+    -fx-padding: 10 12;
+}
+
+.status-name {
+    -fx-font-size: 12px;
+    -fx-text-fill: #A07A45;
+}
+
+.status-value {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #8B5A2B;
+}
+
+/* 底部启动栏 */
+.bottom-bar {
+    -fx-background-color: #F5E6C8;
+    -fx-border-color: #E8D5A8;
+    -fx-border-width: 1 0 0 0;
+}
+
+.start-button {
+    -fx-background-color: #F5B242;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-padding: 10 34;
+    -fx-background-radius: 8;
+    -fx-cursor: hand;
+}
+
+.start-button:hover {
+    -fx-background-color: #E89F2E;
+}

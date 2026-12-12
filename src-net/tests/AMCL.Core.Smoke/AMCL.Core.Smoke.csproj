@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AMCL.Core.Smoke</RootNamespace>
+    <!-- Helpers 引用了 Microsoft.UI.Xaml.Media.Imaging / Windows.Graphics.Imaging：
+         编译期要这些引用，但运行期不实例化任何 WinRT 类型（纯逻辑断言），故不拉 XAML 基础设施 -->
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+  </PropertyGroup>
+
+  <!-- 直接包含主工程 Core/Helpers 源码，不引工程（避免拉 WinUI 应用依赖）。路径相对本 csproj 所在目录 -->
+  <ItemGroup>
+    <Compile Include="../../AMCL/Core/**/*.cs" LinkBase="Core" />
+    <Compile Include="../../AMCL/Helpers/**/*.cs" LinkBase="Helpers" />
+  </ItemGroup>
+
+  <!-- 内嵌资源（DefaultSkins/AuthlibInjector 读）：显式 LogicalName，与主程序集资源名对齐 -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../AMCL/Assets/Skins/Steve.png">
+      <LogicalName>AMCL.Assets.Skins.Steve.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="../../AMCL/Assets/Skins/Alex.png">
+      <LogicalName>AMCL.Assets.Skins.Alex.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="../../AMCL/Assets/authlib-injector.jar">
+      <LogicalName>AMCL.Assets.authlib-injector.jar</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
+    <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
+  </ItemGroup>
+</Project>

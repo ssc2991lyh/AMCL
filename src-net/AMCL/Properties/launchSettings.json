@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "AMCL (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "AMCL (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="AMCL.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:AMCL"
+    xmlns:vm="using:AMCL.ViewModels"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Title="AMCL"
+    mc:Ignorable="d">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TitleBar x:Name="AppTitleBar" Title="AMCL">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="Assets/AppIcon.ico" />
+            </TitleBar.IconSource>
+        </TitleBar>
+
+        <!-- 图标折叠栏：默认只露 48px 图标，点左上汉堡「推出去」显示文字。
+             窗口再宽也不自动展开（PaneDisplayMode 固定 LeftCompact），选择权在用户手里；
+             compact 时每个图标自带 ToolTip，鼠标悬停就知道是什么。 -->
+        <NavigationView Grid.Row="1" x:Name="Nav"
+                        PaneDisplayMode="LeftCompact"
+                        IsPaneOpen="False"
+                        CompactPaneLength="48"
+                        OpenPaneLength="200"
+                        IsBackButtonVisible="Collapsed"
+                        IsSettingsVisible="False"
+                        IsTitleBarAutoPaddingEnabled="False"
+                        SelectionChanged="Nav_SelectionChanged">
+            <NavigationView.MenuItems>
+                <!-- 分组标题只在展开时可见，用来把功能分区（折叠时靠间距和图标区分） -->
+                <NavigationViewItemHeader Content="启动" />
+                <NavigationViewItem Content="主页" Tag="home" IsSelected="True">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Home" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItemHeader Content="游戏" />
+                <NavigationViewItem Content="实例管理" Tag="instances">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Folder" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="资源下载" Tag="download">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Download" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItemHeader Content="账户" />
+                <NavigationViewItem Content="账户管理" Tag="accounts">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Contact" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItemHeader Content="工具" />
+                <NavigationViewItem Content="Java 管理" Tag="java">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Repair" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <!-- 设置沉底：跟主功能分开，符合 WinUI 习惯，也不占上面的位置 -->
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="设置" Tag="settings">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Setting" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <Frame x:Name="ContentFrame" Margin="0,4,0,0" />
+        </NavigationView>
+
+        <!--
+          启动进度遮罩：盖住整个窗口（含标题栏），挡掉误点。
+          状态全部来自 App.LaunchVM，主页启动栏 / 实例管理页 / 实例详情页三处启动共用这一套。
+        -->
+        <Grid x:Name="LaunchOverlay" Grid.RowSpan="2" Background="#66000000"
+              Visibility="{x:Bind local:App.LaunchVM.IsActive, Mode=OneWay}">
+            <Border Width="420" Padding="24,20" CornerRadius="12"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="{x:Bind local:App.LaunchVM.Title, Mode=OneWay}"
+                               FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+
+                    <ItemsControl ItemsSource="{x:Bind local:App.LaunchVM.Stages, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LaunchStageItem">
+                                <Grid ColumnSpacing="10" Padding="0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Bind Marker, Mode=OneWay}"
+                                               Foreground="{x:Bind MarkerBrush, Mode=OneWay}"
+                                               FontSize="13" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Label}" FontSize="13"
+                                               Opacity="{x:Bind TextOpacity, Mode=OneWay}"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <ProgressBar Maximum="1" Value="{x:Bind local:App.LaunchVM.Percent, Mode=OneWay}"
+                                 IsIndeterminate="{x:Bind local:App.LaunchVM.IsIndeterminate, Mode=OneWay}" />
+
+                    <TextBlock Text="{x:Bind local:App.LaunchVM.Detail, Mode=OneWay}"
+                               FontSize="12" Opacity="0.6"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
