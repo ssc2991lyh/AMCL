@@ -65,16 +65,29 @@ public sealed partial class DownloadPage : Page
     private void CommunityList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (CommunityList.SelectedItem is not ListViewItem item) return;
-        // 两个列表共用一个「当前分类」：选这边就把那边清掉
-        if (InstallerList.SelectedItem != null) InstallerList.SelectedItem = null;
-        if (item.Tag is string id) VM.SelectCategory(id);
+        // 三个列表共用一个「当前分类」：选这边就把另外两个清掉（原版和加载器是分开的两个列表）
+        ClearSelection(InstallerList, CommunityList);
+        ClearSelection(LoaderList, CommunityList);
+        if (item.Tag is string id) VM?.SelectCategory(id);
     }
 
     private void InstallerList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (InstallerList.SelectedItem is not ListViewItem item) return;
-        if (CommunityList.SelectedItem != null) CommunityList.SelectedItem = null;
-        if (item.Tag is string id) VM.SelectCategory(id);
+        if (sender is not ListView list || list.SelectedItem is not ListViewItem item) return;
+        // 原版 / 导出加载器是两个 ListView，单选互斥得手动维护，
+        // 否则选中 Forge 之后「Minecraft」那行还会亮着，看起来像同时选了两个分类。
+        // ⚠️ 必须空安全：XAML 里 vanilla 那项带 IsSelected="True"，这个事件在页面
+        //    构造期间就会触发一次，此时排在后面的 LoaderList 还没被赋值（2026-12-12 踩过）。
+        ClearSelection(CommunityList, list);
+        ClearSelection(ReferenceEquals(list, InstallerList) ? LoaderList : InstallerList, list);
+        if (item.Tag is string id) VM?.SelectCategory(id);
+    }
+
+    /// <summary>把「别的列表」的选中项清掉；目标为空（还没构造出来）或就是自己时直接跳过。</summary>
+    private static void ClearSelection(ListView? target, ListView? except)
+    {
+        if (target == null || ReferenceEquals(target, except)) return;
+        if (target.SelectedItem != null) target.SelectedItem = null;
     }
 
     // ---------- 工具栏 ----------

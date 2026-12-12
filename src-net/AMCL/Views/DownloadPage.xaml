@@ -81,8 +81,8 @@
                         </ListViewItem>
                     </ListView>
 
-                    <!-- 「安装包」这个分组标题已经移到右栏表头（显示成「安装」），
-                         左栏这里只留间距，免得同一个词组在屏幕上出现两次。 -->
+                    <!-- 原版单独一个列表：「安装」这一组的主操作是直接建实例，
+                         下面「导出加载器」那一组的主操作是导出安装器 jar，两者不是一回事。 -->
                     <ListView x:Name="InstallerList" SelectionMode="Single" Margin="0,10,0,0"
                               SelectionChanged="InstallerList_SelectionChanged">
                         <ListViewItem Style="{StaticResource CategoryItemStyle}" Tag="vanilla" IsSelected="True">
@@ -91,6 +91,12 @@
                                 <TextBlock Text="Minecraft" FontSize="13" />
                             </StackPanel>
                         </ListViewItem>
+                    </ListView>
+
+                    <TextBlock Text="导出加载器" Style="{StaticResource CategoryHeaderStyle}" />
+
+                    <ListView x:Name="LoaderList" SelectionMode="Single"
+                              SelectionChanged="InstallerList_SelectionChanged">
                         <ListViewItem Style="{StaticResource CategoryItemStyle}" Tag="forge">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <FontIcon Glyph="&#xE90F;" FontSize="15" />
