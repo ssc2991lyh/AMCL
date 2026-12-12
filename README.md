@@ -1,84 +1,103 @@
+# AMCL · All Minecraft Launcher
 
-# AMCL（All Minecraft Launcher）
+> 为 Windows 打造的轻量 Minecraft 启动器：**单文件绿色 exe、零安装、离网可用**，对老机器友好。
 
-> **⚠️ 状态（2026-10-23）：Java 版已冻结，主线推倒重做转 .NET + WinUI 3。**
-> 本目录 Java 源码保留作逻辑蓝本，不再维护；目标与方案见 `单exe化目标.txt`（v0.3）。
+当前主线是 **.NET 10 + WinUI 3**（Windows App SDK 2.x），编译产物就是一个 `AMCL.exe`：不用装运行时、不用 MSIX 打包，双击即用。
 
-基于 Java 17 + JavaFX 21 的 Minecraft 启动器 v0.1（Maven 构建，暖黄主题 UI，已实现最小闭环）。
+<img src="verify_home.png" width="720" alt="主页" />
 
-## 项目结构
+## 特性
 
-```
-AMCL/
-├── pom.xml
-├── src/main/java/com/amcl/launcher/
-│   ├── LauncherApp.java        # JavaFX 入口
-│   ├── core/
-│   │   ├── AuthManager.java    # 账号鉴权（离线登录 / Mojang 正版占位）
-│   │   ├── VersionManager.java # 版本管理（拉取清单 / 解析 JSON / 本地目录）
-│   │   ├── DownloadManager.java# 下载管理（多线程 + 失败重试）
-│   │   ├── MirrorManager.java  # 镜像管理（BMCLAPI 健康探测 / 自动回退官方）
-│   │   └── GameLauncher.java   # 游戏进程管理（ProcessBuilder 拉起 JVM）
-│   └── ui/
-│       └── MainView.java       # 主界面（左导航 / 版本信息 / 状态卡片 / 启动按钮）
-└── src/main/resources/
-    ├── css/app.css             # 暖黄主题样式表
-    └── view/main.fxml          # 主界面 FXML 布局（与 MainView 结构对应）
-```
+**账号**
 
-## 环境要求
+- 离线登录：按昵称生成稳定 UUID，换机器也不会丢存档归属
+- 外置登录（Yggdrasil / LittleSkin 等）：自动注入 `authlib-injector`，游戏内皮肤与完整会话都正常
+- 微软正版：设备码流程已搭好骨架，Azure 应用注册完成后接入（见「已知限制」）
 
-- JDK 17+
-- Maven 3.6+
+**实例**
 
-## 运行方式
+- 一键接管现成的 `.minecraft`：扫描 `versions/`，自动导入 PCL 等启动器装好的版本，能识别「版本隔离」并把 mods / saves 指到正确目录
+- 每个实例可单独设置内存、额外 JVM 参数、窗口尺寸、指定 Java
+- 实例图标：内置方块风预设（红石块、红石灯、草方块……）、从 Modrinth 拉整合包图标、或直接选本地图片
 
-```bash
-# 使用 javafx-maven-plugin 运行
-mvn clean javafx:run
+**下载**
 
-# 仅编译
-mvn clean compile
+- 原版全版本（走 BMCLAPI 镜像，国内一般满速），带正式版 / 快照筛选
+- 模组加载器：Forge、NeoForge、Fabric、Quilt、OptiFine、Cleanroom，可一键建实例，也可只导出安装器 jar 带去别处用
+- Modrinth 搜索：模组 / 整合包 / 资源包 / 光影 / 数据包，能直接下载到指定实例的对应目录
 
-# 打包（配合 jlink goal 生成镜像）
-mvn clean package
-```
+**启动链路**
 
-游戏文件（auth.json / versions / libraries / assets / run.log）默认存放在运行目录下的 `.amcl` 文件夹，
-可通过 JVM 参数 `-Damcl.home=<目录>` 指定其他位置。
+- 进度可视化：检查账号 → 获取正版令牌 → 补全文件 → 等待游戏窗口出现
+- 补文件是**本地优先的增量体检**：已存在且大小匹配的文件直接跳过，缺什么补什么
+- classpath 按 Maven 坐标去重（同坐标保留高版本），不会因为 `asm` 这类库重复把 Fabric 直接憋死
+- natives 自动解压到 `versions/<id>/natives`；命令行超过 Windows 32K 上限自动改走 Java 9+ 的 `@argfile`
+- **失败可诊断**：进程在窗口出现前退出会直接报退出码 + 日志末尾，而不是假装「启动成功」
 
-## 已实现功能（v0.1）
+**Java**
 
-- 离线登录：输入昵称生成稳定离线 UUID（`OfflinePlayer:` 前缀），持久化到 `.amcl/auth.json`，启动自动恢复
-- 版本清单：从 BMCLAPI（失败自动回退 Mojang 官方）拉取版本列表并展示（release/snapshot/old_beta）
-- 版本下载：多线程（8 线程）下载 client.jar / libraries（含 natives 解压）/ asset index / assets 对象，
-  文件级 size 缓存校验（已存在且大小一致跳过），瞬时失败自动重试（3 次，退避 300/600ms），UI 实时进度
-- 镜像策略（MirrorManager）：BMCLAPI 优先，但带健康探测——镜像半死时（如 302 跳转到不可达的
-  FRP 隧道）自动熔断并直连 Mojang 官方源，单文件镜像失败也会立即回退官方重试，不会逐个文件干等超时；
-  探测结果缓存 3 分钟。`VersionManager.mirror()` 纯改写方法已废弃，请勿直接使用
-- 游戏启动：解析版本 JSON（新版 `arguments.game` / 旧版 `minecraftArguments`）替换令牌，
-  组装 classpath + natives 目录 + JVM 参数（-Xmx2G -XX:+UseG1GC），ProcessBuilder 拉起游戏进程，
-  输出重定向到 `.amcl/run.log`
-- 暖黄主题 UI：离线登录 / 版本列表 / 下载进度 / 状态卡片 / 开始游戏按钮已全部接通真实逻辑
+- 自动扫描常见安装目录，也可手动指定
+- 按版本 JSON 要求的 Java 大版本挑 JDK（8 / 17 / 21 / 25 并存也不会挑错）
 
-## 打包思路（jlink / jpackage）
+## 截图
 
-1. **jlink 精简运行时**：使用 `javafx-maven-plugin` 的 `jlink` goal，仅包含
-   `javafx.base` / `javafx.graphics` / `javafx.controls` 等必需模块，生成自定义精简 JRE 到 `target/image`。
-2. **jpackage 打包**：在 jlink 镜像基础上用 `jpackage` 生成免安装程序（Windows 可产出 .msi / .exe）：
+| 账号 | 实例 |
+|---|---|
+| <img src="page_accounts.png" width="380" /> | <img src="page_instances.png" width="380" /> |
 
-```bash
-jpackage --input target/image --name AMCL --main-class com.amcl.launcher.LauncherApp \
-         --main-jar AMCL-0.1.0-SNAPSHOT.jar --type msi --dest target/dist
+<img src="page_java.png" width="720" alt="Java 管理" />
+
+## 运行
+
+1. 下载 `AMCL.exe`（单文件，约 96 MB）
+2. 放到任意目录双击运行，不需要安装
+3. 先在「账户管理」登录（离线昵称也行），再在「实例管理」选择游戏目录或导入现成版本
+
+系统要求：Windows 10 1809 及以上 / Windows 11，x64。首次启动会自我解压到 `%TEMP%\.net\`，这是 .NET 单文件应用的固有行为。
+
+## 从源码构建
+
+需要 .NET 10 SDK：
+
+```powershell
+dotnet publish src-net/AMCL/AMCL.csproj -c Release -r win-x64 -o publish
 ```
 
-3. 也可在 pom.xml 中引入 `jpackage-maven-plugin`（如 org.panteleyev:jpackage-maven-plugin）自动完成上述流程。
+产物为 `publish/AMCL.exe`（self-contained + single-file + 压缩，csproj 里已配好全部属性，不需要额外参数）。
 
-## 后续规划
+Core 层有纯逻辑冒烟测试，不依赖 UI 和网络：
 
-- Mojang 正版登录（Yggdrasil 认证）
-- 版本隔离与多版本并行下载队列
-- 下载源手动切换（官方 / BMCLAPI / 自定义）
-- 内存 / Java 参数可视化配置
-*（内容由AI生成，仅供参考）*
-*（内容由AI生成，仅供参考）*
+```powershell
+dotnet run --project src-net/tests/AMCL.Core.Smoke
+```
+
+## 目录结构
+
+```
+src-net/              .NET 10 + WinUI 3 主线（当前维护）
+  AMCL/               应用工程：Core / Helpers / ViewModels / Views
+  tests/              Core 冒烟测试
+src/                  Java 17 + JavaFX 早期原型（已冻结，仅作逻辑蓝本）
+pom.xml               上述 Java 原型的 Maven 配置
+```
+
+## 数据目录
+
+| 位置 | 内容 |
+|---|---|
+| `%APPDATA%\AMCL` | 账号、设置、Java 列表、实例图标、皮肤缓存、日志（固定，不随游戏目录变） |
+| 游戏目录（可选） | `versions` / `libraries` / `assets` / `instances.json`，可在「实例管理」里切换 |
+
+游戏目录记录在 `%APPDATA%\AMCL\root.txt`。启动器日志在 `%APPDATA%\AMCL\logs\amcl.log`，游戏自身的 stdout/stderr 在游戏目录下的 `run.log`。
+
+## 已知限制
+
+- 微软正版登录尚未接入（需要 Azure 应用注册），目前用离线或外置登录
+- 仅支持 Windows
+- NativeAOT 未开启（需要 MSVC 链接器），当前为 JIT + 单文件压缩，体积约 96 MB
+
+## 许可证
+
+[AGPL-3.0](LICENSE)
+
+内嵌的 `authlib-injector.jar` 来自 [yushijinhun/authlib-injector](https://github.com/yushijinhun/authlib-injector)，遵循其 Apache-2.0 许可证。
