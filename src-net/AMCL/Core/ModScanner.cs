@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace AMCL.Core;
@@ -228,15 +229,23 @@ public static class ModScanner
     }
 
     /// <summary>
-    /// 读资源包的 <c>pack.mcmeta</c>：description 当显示名（可能是字符串，也可能是
-    /// <c>{"text":"..."}</c> 这种组件对象），pack_format 当副标题。
-    /// 光影包没有标准元数据，就读不到——调用方用文件名兜底，这是正常情况。
+    /// 读资源包的 <c>pack.mcmeta</c>：description 当显示名，pack_format 当副标题。
+    /// <para>⚠️ description 是 <b>文本组件</b>，有三种形态：字符串、<c>{"text":"..."}</c> 对象、
+    /// 以及<b>组件数组</b>（<c>[{"text":"By xxx","color":"#fff"},{"text":"优先级：1"}]</c>）。
+    /// 早先只认前两种，数组直接 <c>ToString()</c> —— 列表标题里就出现了一大坨原始 JSON
+    /// （2026-12-13 哥哥截图指出）。现在统一走 <see cref="ComponentText"/> 拍平。</para>
+    /// <para>图标：zip 根目录的 <c>pack.png</c>（PCL 也是这么取的）。光影包大多没有这个文件，
+    /// 没图就由 UI 显示占位图标。</para>
     /// </summary>
     private static void ReadPackMeta(ModEntry entry)
     {
         try
         {
             using var zip = ZipFile.OpenRead(entry.FilePath);
+
+            // 图标：pack.png（资源包几乎都有；光影包基本没有，属正常）
+            if (zip.GetEntry("pack.png") is { }) entry.LogoEntry = "pack.png";
+
             var meta = zip.GetEntry("pack.mcmeta");
             if (meta is null) return;
 
@@ -244,13 +253,7 @@ public static class ModScanner
             var node = JsonNode.Parse(fs);
             var pack = node?["pack"];
 
-            var desc = pack?["description"];
-            var text = desc switch
-            {
-                null => null,
-                JsonObject o => o["text"]?.ToString(),
-                _ => desc.ToString(),
-            };
+            var text = ComponentText(pack?["description"]);
             if (!string.IsNullOrWhiteSpace(text)) entry.Name = text!;
 
             var format = pack?["pack_format"]?.ToString();
@@ -260,6 +263,70 @@ public static class ModScanner
         {
             // 不是 zip / 没有 mcmeta / JSON 坏了：保留文件信息，名字退文件名
         }
+    }
+
+    /// <summary>
+    /// 把 Minecraft 的「文本组件」拍平成一行纯文字。
+    /// <list type="bullet">
+    /// <item>字符串 → 原样</item>
+    /// <item>对象 → <c>text</c> / <c>extra[]</c> 递归拼接；只有 <c>translate</c> 的当读不到（返回 null，
+    /// 让调用方退文件名，别把 <c>pack.description</c> 这种键名怼到界面上）</item>
+    /// <item>数组 → 逐项递归再拼起来</item>
+    /// </list>
+    /// 顺手剥掉 <c>§a</c> 这类格式码（整合包作者很喜欢往标题里塞颜色）。
+    /// </summary>
+    internal static string? ComponentText(JsonNode? node)
+    {
+        var text = Flatten(node);
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        text = StripFormatCodes(text).Trim();
+        return text.Length == 0 ? null : text;
+    }
+
+    private static string Flatten(JsonNode? node)
+    {
+        switch (node)
+        {
+            case null:
+                return "";
+            case JsonValue v:
+                // 字符串直接取；数字/布尔走 JSON 文本（组件的 text 偶尔写成数字）
+                return v.TryGetValue(out string? s) ? s ?? "" : v.ToJsonString().Trim('"');
+            case JsonArray arr:
+            {
+                var sb = new StringBuilder();
+                foreach (var item in arr) sb.Append(Flatten(item));
+                return sb.ToString();
+            }
+            case JsonObject o:
+            {
+                var sb = new StringBuilder();
+                var text = o["text"]?.ToString();
+                if (!string.IsNullOrEmpty(text)) sb.Append(text);
+                else if (o["translate"] is not null) return ""; // 键名不给用户看
+                if (o["extra"] is JsonArray extra) foreach (var item in extra) sb.Append(Flatten(item));
+                return sb.ToString();
+            }
+            default:
+                return "";
+        }
+    }
+
+    /// <summary>去掉 <c>§r</c> / <c>§l</c> / <c>§0</c> 这类两字符格式码。</summary>
+    internal static string StripFormatCodes(string text)
+    {
+        if (text.IndexOf('§') < 0) return text;
+        var sb = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '§' && i + 1 < text.Length)
+            {
+                i++; // 跳过格式符本身
+                continue;
+            }
+            sb.Append(text[i]);
+        }
+        return sb.ToString();
     }
 
     /// <summary>

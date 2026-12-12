@@ -33,24 +33,33 @@ public sealed partial class ContentRow : ObservableObject
 
     public bool HasIcon => Icon != null;
 
-    partial void OnIconChanged(ImageSource? value) => OnPropertyChanged(nameof(HasIcon));
+    /// <summary>没有图标时显示占位字形（按内容类型给），让每行左边的图标位宽度一致。</summary>
+    [ObservableProperty] private string _placeholderGlyph = "\uE7C5";
+
+    public bool ShowPlaceholder => Icon == null;
+
+    partial void OnIconChanged(ImageSource? value)
+    {
+        OnPropertyChanged(nameof(HasIcon));
+        OnPropertyChanged(nameof(ShowPlaceholder));
+    }
 
     /// <summary>
-    /// 从本地图片文件换图标（存档 icon.png / 截图本身 / 联网下载的模组图标都走这里）。
-    /// 图坏了就当没有，不影响列表。
+    /// 从本地图片文件换图标（存档 icon.png / 截图本身 / 模组 logo / 资源包 pack.png 都走这里）。
+    /// 图坏了就当没有，退回占位字形，不影响列表。
     /// </summary>
     public void SetIconFromFile(string? path)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            if (Item.IconFile == null) Icon = null;
+            Icon = null;
             return;
         }
         try
         {
             Icon = new BitmapImage
             {
-                // 列表里只有几十像素，按原尺寸解码纯属浪费内存
+                // 列表里只有三十几像素，按原尺寸解码纯属浪费内存
                 DecodePixelWidth = 96,
                 UriSource = new Uri(path),
             };

@@ -103,18 +103,28 @@ public static class ContentScanner
             };
             foreach (var m in ModScanner.Scan(dir, kind))
             {
+                // 模组：用 mods.toml / fabric.mod.json 里的 displayName（作者起的名字，中文整合包也是中文）
+                // 资源包 / 光影：用**文件名**当标题——它们的 description 大多只是作者署名
+                //（「By 零雾〇五Fogg05 优先级：1」这种），35 个包会撞成一片，认不出谁是谁。
+                var isMod = kind == ContentKind.Mod;
+                var title = isMod ? Clean(m.DisplayName) : Clean(m.FileName);
+                var subtitle = isMod
+                    ? Clean(m.Subtitle)
+                    : BuildPackSubtitle(Clean(m.Name), m.Version, m.SizeBytes);
+
                 list.Add(new ContentItem
                 {
                     Path = m.FilePath,
-                    Name = m.FileName,
-                    Title = m.DisplayName,
-                    // ModEntry.Subtitle 带版本+体积+文件名，直接沿用
-                    Subtitle = m.Subtitle,
+                    // 文件名里常有 §r§f§l 这类颜色码（资源包尤其多），显示前统一剥掉
+                    Name = Clean(m.FileName),
+                    Title = title,
+                    Subtitle = subtitle,
                     Enabled = m.Enabled,
                     SizeBytes = m.SizeBytes,
                     Modified = SafeTime(m.FilePath),
                     // 图标缓存的键：modId 比文件名稳（升级换版本号后文件名会变）
-                    CacheKey = "mod|" + (string.IsNullOrWhiteSpace(m.ModId) ? m.FileName : m.ModId),
+                    CacheKey = ContentAreas.Slug(area) + "|" +
+                               (string.IsNullOrWhiteSpace(m.ModId) ? m.FileName : m.ModId),
                     ModId = m.ModId,
                     LogoEntry = m.LogoEntry,
                 });
@@ -127,9 +137,9 @@ public static class ContentScanner
         {
             foreach (var d in Directory.EnumerateDirectories(dir))
             {
-                var name = System.IO.Path.GetFileName(d);
+                var name = Clean(System.IO.Path.GetFileName(d));
                 if (name.StartsWith('.')) continue; // .DS_Store 之类
-                var levelName = Nbt.ReadLevelName(System.IO.Path.Combine(d, "level.dat"));
+                var levelName = Clean(Nbt.ReadLevelName(System.IO.Path.Combine(d, "level.dat")));
                 var icon = System.IO.Path.Combine(d, "icon.png");
                 var modified = SafeTime(d);
                 list.Add(new ContentItem
@@ -153,9 +163,10 @@ public static class ContentScanner
         // 3. 截图 / 投影原理图：纯文件，按扩展名过滤
         foreach (var p in Directory.EnumerateFiles(dir))
         {
-            var fileName = System.IO.Path.GetFileName(p);
-            var enabled = !fileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
-            var core = enabled ? fileName : fileName[..^".disabled".Length];
+            var rawName = System.IO.Path.GetFileName(p);
+            var enabled = !rawName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+            var core = Clean(enabled ? rawName : rawName[..^".disabled".Length]);
+            var fileName = Clean(rawName);
             if (info.Extensions.Length > 0
                 && !info.Extensions.Any(e => core.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
             {
@@ -197,7 +208,7 @@ public static class ContentScanner
         foreach (var entry in servers)
         {
             if (entry is not Dictionary<string, object?> server) continue;
-            var name = server.TryGetValue("name", out var n) ? n as string : null;
+            var name = Clean(server.TryGetValue("name", out var n) ? n as string : null);
             var ip = server.TryGetValue("ip", out var i) ? i as string : null;
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(ip)) continue;
 
@@ -225,6 +236,20 @@ public static class ContentScanner
         File.Move(path, target);
         return target;
     }
+
+    /// <summary>资源包 / 光影的副标题：描述（如果有）· 格式 · 大小。</summary>
+    private static string BuildPackSubtitle(string? description, string? version, long sizeBytes)
+    {
+        var bits = new List<string>();
+        if (!string.IsNullOrWhiteSpace(description)) bits.Add(description!.Trim());
+        if (!string.IsNullOrWhiteSpace(version)) bits.Add(version!);
+        if (sizeBytes > 0) bits.Add(ContentItem.FormatSize(sizeBytes));
+        return string.Join(" · ", bits);
+    }
+
+    /// <summary>剥掉 Minecraft 的格式码（资源包文件名里特别多，形如 前缀 U+00A7 + 字母）。</summary>
+    private static string Clean(string? text) =>
+        string.IsNullOrEmpty(text) ? "" : ModScanner.StripFormatCodes(text).Trim();
 
     private static DateTime SafeTime(string path)
     {

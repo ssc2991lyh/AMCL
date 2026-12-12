@@ -593,10 +593,23 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Image Grid.Column="0" Width="46" Height="28" Stretch="UniformToFill"
-                                               VerticalAlignment="Center"
-                                               Source="{x:Bind Icon, Mode=OneWay}"
-                                               Visibility="{x:Bind HasIcon, Mode=OneWay}" />
+                                        <!--
+                                          图标位：固定 34×34（PCL 的模组条目也是这个尺寸），
+                                          Stretch=Uniform —— 模组 logo 常常是超宽横幅，用 UniformToFill 会被上下裁掉，
+                                          看着就像「半截入土」（2026-12-13 哥哥指出）。没图时给同尺寸占位字形，
+                                          保证每行左边对齐，标题不会忽左忽右。
+                                        -->
+                                        <Grid Grid.Column="0" Width="34" Height="34" VerticalAlignment="Center">
+                                            <Image Width="34" Height="34" Stretch="Uniform"
+                                                   Source="{x:Bind Icon, Mode=OneWay}"
+                                                   Visibility="{x:Bind HasIcon, Mode=OneWay}" />
+                                            <Border CornerRadius="6"
+                                                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                                    Visibility="{x:Bind ShowPlaceholder, Mode=OneWay}">
+                                                <FontIcon Glyph="{x:Bind PlaceholderGlyph, Mode=OneWay}"
+                                                          FontSize="15" Opacity="0.45" />
+                                            </Border>
+                                        </Grid>
                                         <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                             <TextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontSize="13"
                                                        TextTrimming="CharacterEllipsis" />

@@ -163,10 +163,21 @@ if (args.Length >= 2 && args[0].Equals("msearch", StringComparison.OrdinalIgnore
 if (args.Length >= 2 && args[0].Equals("modmeta", StringComparison.OrdinalIgnoreCase))
 {
     var dir = args[1];
+    // 第 3 个参数：可以显式指定类型（mod / rp / shader），不写就按目录名猜
+    var kindText = args.Length >= 3 ? args[2].ToLowerInvariant()
+        : dir.Replace('\\', '/').Contains("resourcepacks", StringComparison.OrdinalIgnoreCase) ? "rp"
+        : dir.Replace('\\', '/').Contains("shaderpacks", StringComparison.OrdinalIgnoreCase) ? "shader"
+        : "mod";
+    var kind = kindText switch
+    {
+        "rp" or "resourcepack" => ContentKind.ResourcePack,
+        "shader" or "shaderpack" => ContentKind.ShaderPack,
+        _ => ContentKind.Mod,
+    };
     var entries = Directory.Exists(dir)
-        ? ModScanner.Scan(dir, ContentKind.Mod)
+        ? ModScanner.Scan(dir, kind)
         : new List<ModEntry>();
-    Console.WriteLine($"[dir] {dir} -> {entries.Count} 个 jar");
+    Console.WriteLine($"[dir] {dir} -> {entries.Count} 个 {kind}");
     var withId = 0;
     var withLogo = 0;
     var logoMissing = 0;
@@ -1245,6 +1256,94 @@ try
 finally
 {
     try { Directory.Delete(jarRoot, true); } catch { }
+}
+
+Console.WriteLine("== 23. 资源包 / 光影的显示名与图标 ==");
+Check("组件：纯字符串",
+    ModScanner.ComponentText(JsonValue.Create("你好")!) == "你好");
+Check("组件：{text, color, bold} 只取 text",
+    ModScanner.ComponentText(JsonNode.Parse("""{"text":"By 零雾","color":"#ffffff","bold":true}"""))
+        == "By 零雾");
+Check("组件：数组逐项拼接（这就是之前标题变 JSON 的那种包）",
+    ModScanner.ComponentText(JsonNode.Parse(
+        """[{"text":"By Fogg05 ","color":"#fff"},{"text":"优先级：1","color":"#54fcfc"}]"""))
+        == "By Fogg05 优先级：1",
+    ModScanner.ComponentText(JsonNode.Parse(
+        """[{"text":"By Fogg05 ","color":"#fff"},{"text":"优先级：1","color":"#54fcfc"}]""")));
+Check("组件：{text, extra[]} 递归拼",
+    ModScanner.ComponentText(JsonNode.Parse("""{"text":"A","extra":[{"text":"B"},{"text":"C"}]}"""))
+        == "ABC");
+Check("组件：只有 translate 的不把键名怼给用户",
+    ModScanner.ComponentText(JsonNode.Parse("""{"translate":"pack.description"}""")) == null);
+Check("组件：数字/布尔当字符串用",
+    ModScanner.ComponentText(JsonValue.Create(42)!) == "42");
+Check("剥掉颜色码",
+    ModScanner.StripFormatCodes("!!\u00A7r\u00A7f\u00A7l 〇五红显 05RD \u00A77- 2025-10-02 \u00A70").Trim()
+        == "!! 〇五红显 05RD - 2025-10-02",
+    ModScanner.StripFormatCodes("!!\u00A7r\u00A7f\u00A7l 〇五红显 05RD \u00A77- 2025-10-02 \u00A70"));
+
+var packRoot = Path.Combine(Path.GetTempPath(), "amcl-pack-" + Guid.NewGuid().ToString("N")[..8]);
+try
+{
+    // 按真实的实例目录结构摆：<game>/resourcepacks/*.zip、<game>/shaderpacks/*.zip
+    // 走的就是实例详情页用的那条 ContentScanner 链路
+    Directory.CreateDirectory(Path.Combine(packRoot, "resourcepacks"));
+    Directory.CreateDirectory(Path.Combine(packRoot, "shaderpacks"));
+
+    // 资源包：description 是组件数组 + 根目录有 pack.png
+    using (var zip = ZipFile.Open(Path.Combine(packRoot, "resourcepacks", "pack.zip"), ZipArchiveMode.Create))
+    {
+        var meta = zip.CreateEntry("pack.mcmeta");
+        using (var w = new StreamWriter(meta.Open()))
+            w.Write("""
+            {"pack":{"pack_format":15,"description":[
+              {"text":"By Fogg05 ","color":"#ffffff","bold":true},
+              {"text":"优先级：1","color":"#54fcfc"}]}}
+            """);
+        var png = zip.CreateEntry("pack.png");
+        using var p = png.Open();
+        p.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, 0, 4);
+    }
+
+    // 光影包：没有 pack.mcmeta 也没有 pack.png（真实情况就是这样）
+    using (var zip = ZipFile.Open(Path.Combine(packRoot, "shaderpacks", "shader.zip"), ZipArchiveMode.Create))
+    {
+        var e = zip.CreateEntry("shaders/tex/dirt.png");
+        using var s = e.Open();
+        s.Write(new byte[] { 1, 2, 3 }, 0, 3);
+    }
+
+    const string PackDesc = "By Fogg05 优先级：1";
+    Check("组件拍平：数组描述不会变成 JSON（这就是之前标题里那坨东西）",
+        ModScanner.ComponentText(JsonNode.Parse(
+            """{"pack":{"description":[{"text":"By Fogg05 ","color":"#fff"},{"text":"优先级：1"}]}}""")
+            ?.At("pack.description")) == PackDesc,
+        ModScanner.ComponentText(JsonNode.Parse(
+            """{"pack":{"description":[{"text":"By Fogg05 ","color":"#fff"},{"text":"优先级：1"}]}}""")
+            ?.At("pack.description")));
+
+    var packs = ContentScanner.Scan(packRoot, ContentArea.ResourcePack);
+    Check("资源包：标题用文件名（描述是作者署名，35 个包会撞车）",
+        packs.Count == 1 && packs[0].DisplayTitle == "pack.zip", "count=" + packs.Count);
+    Check("资源包：副标题带描述 + 格式 + 体积",
+        packs.Count == 1 && packs[0].Subtitle.Contains(PackDesc)
+        && packs[0].Subtitle.Contains("格式 15") && packs[0].Subtitle.Contains("B"),
+        packs.Count == 1 ? packs[0].Subtitle : "(空)");
+    Check("资源包：认出 pack.png 当图标", packs.Count == 1 && packs[0].LogoEntry == "pack.png");
+
+    var shaders = ContentScanner.Scan(packRoot, ContentArea.ShaderPack);
+    Check("光影包：没有图标元数据时 LogoEntry 为空（UI 会显示占位字形）",
+        shaders.Count == 1 && shaders[0].LogoEntry == null && shaders[0].DisplayTitle == "shader.zip",
+        shaders.Count == 1 ? shaders[0].DisplayTitle : "(空)");
+
+    // 真包里抽一次图标
+    var packIcon = ModIconCache.EnsureFromJar(
+        Path.Combine(packRoot, "resourcepacks", "pack.zip"), "pack.png", "smoke|pack");
+    Check("资源包 pack.png 能抽出来", packIcon != null && File.Exists(packIcon));
+}
+finally
+{
+    try { Directory.Delete(packRoot, true); } catch { }
 }
 
 Console.WriteLine();

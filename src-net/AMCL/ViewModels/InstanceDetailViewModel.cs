@@ -347,18 +347,38 @@ public partial class InstanceDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasNoItems));
 
-        // 模组页：把图标挂上。先看本地缓存（纯读盘，很快）；jar 自带 logo 的顺便抽出来
-        if (CurrentArea == ContentArea.Mod)
+        // 图标：先看本地缓存（纯读盘，很快）；jar / zip 自带图（模组 logoFile、资源包 pack.png）
+        // 的顺便抽出来——放后台抽，一次要开上百个 zip，串在 UI 线程会明显卡一下
+        var hasEmbedded = false;
+        foreach (var row in Items)
         {
-            foreach (var row in Items)
+            row.PlaceholderGlyph = PlaceholderGlyphFor(CurrentArea);
+            var cached = ModIconCache.TryGet(row.Item.CacheKey);
+            if (cached != null)
             {
-                var cached = ModIconCache.TryGet(row.Item.CacheKey);
-                if (cached != null) row.SetIconFromFile(cached);
+                row.SetIconFromFile(cached);
+                continue;
             }
-            // 没有缓存但有 jar 内嵌 logo 的，后台抽（一次要开上百个 zip，别卡 UI 线程）
-            ExtractEmbeddedIcons();
+            if (!string.IsNullOrEmpty(row.Item.LogoEntry)) hasEmbedded = true;
         }
+        if (hasEmbedded) ExtractEmbeddedIcons();
     }
+
+    /// <summary>
+    /// 没图标时列表里显示的占位字形（按内容类型）。影包这类 zip 里根本没有图，
+    /// 与其留一个空洞把标题往左挤，不如给一个统一的图标位，列表看起来才整齐。
+    /// </summary>
+    private static string PlaceholderGlyphFor(ContentArea area) => area switch
+    {
+        ContentArea.Mod => "\uE74C",
+        ContentArea.ResourcePack => "\uE7B8",
+        ContentArea.ShaderPack => "\uE76C",
+        ContentArea.Save => "\uE8B7",
+        ContentArea.Screenshot => "\uE91B",
+        ContentArea.Schematic => "\uE7C5",
+        ContentArea.Server => "\uE774",
+        _ => "\uE7C5",
+    };
 
     /// <summary>
     /// 把「jar 自带图标」抽到缓存目录并在 UI 线程挂上去。
