@@ -329,7 +329,9 @@ public static class ModUpdateService
                 continue;
             }
 
-            var info2 = BuildModrinthUpdate(jar.Path, localName, pid, title, iconUrl, cur, latest[sha1] as JsonObject);
+            var info2 = await BuildModrinthUpdateAsync(
+                jar.Path, localName, pid, title, iconUrl, cur, latest[sha1] as JsonObject, ct)
+                .ConfigureAwait(false);
             result.Add(info2);
         }
 
@@ -376,9 +378,38 @@ public static class ModUpdateService
         return result;
     }
 
-    private static ModUpdateInfo BuildModrinthUpdate(
+    /// <summary>
+    /// 按「当前文件声明的 MC 版本 + 加载器」筛出该项目最新的适配版本（新→旧取第一条）。
+    /// 查不到返回空 JsonObject（调用方据此静默）。
+    /// </summary>
+    private static async Task<JsonObject> FetchCompatibleVersionAsync(
+        string projectId, List<string> gameVersions, List<string> loaders, CancellationToken ct)
+    {
+        try
+        {
+            var q = new List<string>();
+            if (gameVersions.Count > 0)
+                q.Add("game_versions=" + Uri.EscapeDataString(
+                    "[" + string.Join(",", gameVersions.Select(g => "\"" + g + "\"")) + "]"));
+            if (loaders.Count > 0)
+                q.Add("loaders=" + Uri.EscapeDataString(
+                    "[" + string.Join(",", loaders.Select(l => "\"" + l + "\"")) + "]"));
+            var url = $"{ModrinthBase}/project/{projectId}/version"
+                      + (q.Count > 0 ? "?" + string.Join("&", q) : "");
+            var json = await GetAsync(url, ct).ConfigureAwait(false);
+            if (JsonNode.Parse(json) is JsonArray arr && arr.Count > 0 && arr[0] is JsonObject first)
+                return first;
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "更新检查: 查适配版本失败 " + projectId);
+        }
+        return new JsonObject();
+    }
+
+    private static async Task<ModUpdateInfo> BuildModrinthUpdateAsync(
         string path, string localName, string projectId, string title, string? iconUrl,
-        JsonObject cur, JsonObject? latest)
+        JsonObject cur, JsonObject? latest, CancellationToken ct)
     {
         var curId = cur.Str("id") ?? "";
         var curVer = cur.Str("version_number") ?? cur.Str("name");
@@ -418,10 +449,31 @@ public static class ModUpdateService
 
         if (!sameGame || !sameLoader)
         {
-            // 2026-12-13 哥哥：这些是启动器该自己处理的事，不该甩给玩家看。
-            // 站上最新版不适配当前 MC 版本/加载器 = 没有可升级版本，静默即可。
+            // 2026-12-13 哥哥：兼容性判断是启动器该自己处理的事，玩家只看「能不能升」。
+            // 站上「全站最新」不适配本实例时，按当前文件声明的 MC 版本 + 加载器再筛一次——
+            // 适配的版本有就正常提示升级，没有才静默（不把内部原因甩给玩家）。
+            var compatible = await FetchCompatibleVersionAsync(projectId, curGames, curLoaders, ct)
+                .ConfigureAwait(false);
+            var cId = compatible.Str("id");
+            if (compatible.At("files") is JsonArray cFiles && cFiles.Count > 0
+                && !string.IsNullOrEmpty(cId) && cId != curId)
+            {
+                var cFile = cFiles[0];
+                var cUrl = cFile.Str("url");
+                var cName = cFile.Str("filename");
+                return new ModUpdateInfo
+                {
+                    LocalPath = path, LocalFileName = localName, Station = ModStation.Modrinth,
+                    ProjectId = projectId, ProjectTitle = title, IconUrl = iconUrl,
+                    CurrentVersion = curVer,
+                    LatestVersion = compatible.Str("version_number") ?? compatible.Str("name"),
+                    DownloadUrl = cUrl, LatestFileName = cName,
+                    HasUpdate = !string.IsNullOrEmpty(cUrl),
+                    Note = string.IsNullOrEmpty(cUrl) ? null : null,
+                };
+            }
             Helpers.DebugLog.Write(
-                $"更新检查: 「{title}」最新版不适配本实例（game={sameGame} loader={sameLoader}），不提示升级");
+                $"更新检查: 「{title}」没有适配本实例 MC 版本/加载器的更新（game={sameGame} loader={sameLoader}），不提示");
             return new ModUpdateInfo
             {
                 LocalPath = path, LocalFileName = localName, Station = ModStation.Modrinth,
