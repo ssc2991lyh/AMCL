@@ -287,7 +287,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="SearchBox" Grid.Column="0"
-                             PlaceholderText="搜模组 / 整合包 / 资源包 / 光影（留空 = 浏览热门）"
+                             PlaceholderText="搜索"
                              Text="{x:Bind VM.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              KeyDown="SearchBox_KeyDown" />
                     <Button Grid.Column="1" Content="搜索" Style="{StaticResource AccentButtonStyle}"
