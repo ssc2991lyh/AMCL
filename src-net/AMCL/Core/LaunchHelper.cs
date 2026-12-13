@@ -60,8 +60,12 @@ public static class LaunchHelper
 
             // 4. 拉起进程
             progress?.Report(new(LaunchStage.Spawn, "组装启动参数", null));
+            // 自动内存：启动时现算（哥哥 2026-12-13），没有实例级强制就不会再是写死的 2048
+            var effectiveMemory = instance.MemoryAuto ? MemoryPlan.AutoMb() : instance.MemoryMb;
+            Helpers.DebugLog.Write(
+                $"Launch: 内存 auto={instance.MemoryAuto} 实例值={instance.MemoryMb} 实际={effectiveMemory}");
             var result = await services.Launcher
-                .LaunchAsync(instance.VersionId, detail, instance.Name, instance.MemoryMb,
+                .LaunchAsync(instance.VersionId, detail, instance.Name, effectiveMemory,
                     instance.JavaPath, instance.ExtraJvmArgs,
                     instance.WindowWidth, instance.WindowHeight, instance.GameDir,
                     serverAddressOverride: instance.ServerAddress)

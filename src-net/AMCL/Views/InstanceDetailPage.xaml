@@ -438,12 +438,21 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <!-- 内存 -->
+                                    <!-- 内存（默认跟随全局：按系统内存 + 当前空闲现算） -->
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="最大内存"
                                                Style="{StaticResource FieldLabelStyle}" MinWidth="76" />
-                                    <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="16384"
-                                            StepFrequency="256" TickFrequency="2048"
-                                            Value="{x:Bind VM.MemoryMb, Mode=TwoWay}" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <Slider Minimum="1024" Maximum="16384"
+                                                StepFrequency="256" TickFrequency="2048"
+                                                Value="{x:Bind VM.MemoryMb, Mode=TwoWay}"
+                                                IsEnabled="{x:Bind VM.MemoryManual, Mode=OneWay}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <ToggleSwitch OnContent="跟随全局（自动）" OffContent="手动指定"
+                                                          IsOn="{x:Bind VM.MemoryFollowGlobal, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="{x:Bind VM.MemoryText, Mode=OneWay}" FontSize="11"
+                                                       Opacity="0.55" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </StackPanel>
                                     <TextBlock Grid.Row="0" Grid.Column="2" MinWidth="72"
                                                Text="{x:Bind VM.MemoryMb, Mode=OneWay}"
                                                VerticalAlignment="Center" HorizontalAlignment="Right"

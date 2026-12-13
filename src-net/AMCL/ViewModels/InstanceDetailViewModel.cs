@@ -64,7 +64,8 @@ public partial class InstanceDetailViewModel : ObservableObject
         Instance = InstanceStore.Load(services.BaseDir).FirstOrDefault(i => i.Name == instanceName)
                    ?? throw new InvalidOperationException("实例不存在：" + instanceName);
 
-        _memoryMb = Instance.MemoryMb;
+        _memoryFollowGlobal = Instance.MemoryAuto;
+        _memoryMb = Instance.MemoryAuto ? MemoryPlan.AutoMb() : Instance.MemoryMb;
         _extraJvmArgs = Instance.ExtraJvmArgs ?? "";
         _windowWidth = Instance.WindowWidth > 0 ? Instance.WindowWidth : 854;
         _windowHeight = Instance.WindowHeight > 0 ? Instance.WindowHeight : 480;
@@ -793,7 +794,29 @@ public partial class InstanceDetailViewModel : ObservableObject
     // ==================== 运行设置 ====================
 
     [ObservableProperty] private double _memoryMb;
+
+    /// <summary>内存跟随全局：每次启动按系统内存 + 当前空闲现算（哥哥 2026-12-13 要求）。</summary>
+    [ObservableProperty] private bool _memoryFollowGlobal = true;
+
     [ObservableProperty] private string _extraJvmArgs = "";
+
+    /// <summary>手动内存滑条的可用性：跟随全局时禁用。</summary>
+    public bool MemoryManual => !MemoryFollowGlobal;
+
+    /// <summary>内存说明文字。</summary>
+    public string MemoryText => MemoryFollowGlobal
+        ? $"跟随全局 · 本次启动约 {MemoryPlan.AutoMb()} MB（本机 {MemoryPlan.TotalMb() / 1024} GB，"
+          + $"空闲 {MemoryPlan.AvailableMb() / 1024} GB）"
+        : $"手动 {Instance.MemoryMb} MB";
+
+    partial void OnMemoryFollowGlobalChanged(bool value)
+    {
+        Instance.MemoryAuto = value;
+        if (value) Instance.MemoryMb = MemoryPlan.AutoMb();
+        SaveToDisk();
+        OnPropertyChanged(nameof(MemoryManual));
+        OnPropertyChanged(nameof(MemoryText));
+    }
     [ObservableProperty] private double _windowWidth;
     [ObservableProperty] private double _windowHeight;
     [ObservableProperty] private bool _autoJava;
@@ -945,7 +968,8 @@ public partial class InstanceDetailViewModel : ObservableObject
             return;
         }
 
-        Instance.MemoryMb = (int)Math.Round(MemoryMb);
+        Instance.MemoryAuto = MemoryFollowGlobal;
+        Instance.MemoryMb = MemoryFollowGlobal ? MemoryPlan.AutoMb() : (int)Math.Round(MemoryMb);
         Instance.ExtraJvmArgs = string.IsNullOrWhiteSpace(ExtraJvmArgs) ? null : ExtraJvmArgs.Trim();
         Instance.WindowWidth = (int)Math.Round(WindowWidth);
         Instance.WindowHeight = (int)Math.Round(WindowHeight);
@@ -1129,7 +1153,8 @@ public partial class InstanceDetailViewModel : ObservableObject
     /// <summary>重置设置：内存 / 窗口 / 额外参数 / Java 全部回到默认值。</summary>
     public void ResetSettings()
     {
-        MemoryMb = 2048;
+        MemoryFollowGlobal = true;
+        MemoryMb = MemoryPlan.AutoMb();
         WindowWidth = 854;
         WindowHeight = 480;
         ExtraJvmArgs = "";

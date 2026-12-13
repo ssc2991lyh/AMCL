@@ -113,25 +113,13 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>系统物理内存（MB）。P/Invoke GlobalMemoryStatusEx 不合适，用 kernel32 的这条最省事。</summary>
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-    private static extern bool GetPhysicallyInstalledSystemMemory(out long totalKb);
+    /// <summary>按系统内存算推荐值（策略集中在 <see cref="MemoryPlan"/>）。</summary>
+    public static int ComputeAutoMemoryMb() => MemoryPlan.AutoMb();
 
-    /// <summary>按系统内存算推荐值：总内存 / 4，落在 [1024, 8192]（PCL 同款思路）。</summary>
-    public static int ComputeAutoMemoryMb()
-    {
-        try
-        {
-            GetPhysicallyInstalledSystemMemory(out var kb);
-            var ramMb = (int)Math.Min(kb / 1024, int.MaxValue / 1024);
-            if (ramMb <= 0) return 2048;
-            return Math.Clamp(ramMb / 4, 1024, Math.Min(8192, Math.Max(1024, ramMb - 1024)));
-        }
-        catch
-        {
-            return 2048;
-        }
-    }
+    /// <summary>提示文案里的「本机内存 / 当前空闲 / 自动分配」描述。</summary>
+    public string MemoryHint =>
+        $"本机 {MemoryPlan.TotalMb() / 1024} GB（当前空闲 {MemoryPlan.AvailableMb() / 1024} GB）"
+        + $" · 自动分配 {MemoryPlan.AutoMb()} MB";
 
     [RelayCommand]
     private void Save()

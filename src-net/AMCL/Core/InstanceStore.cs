@@ -31,7 +31,17 @@ public sealed class GameInstance
 
     public InstanceKind Kind { get; set; } = InstanceKind.Java;
 
-    public int MemoryMb { get; set; } = 2048;
+    /// <summary>
+    /// 分配给这个实例的内存（MB）。<see cref="MemoryAuto"/> 为 true 时启动用的是
+    /// <see cref="MemoryPlan.AutoMb"/> 现算值，这里的数字只当「玩家手动指定」的备份。
+    /// </summary>
+    public int MemoryMb { get; set; } = MemoryPlan.AutoMb();
+
+    /// <summary>
+    /// 内存是否「跟随全局」（默认是）。跟随 = 每次启动按 <see cref="MemoryPlan.AutoMb"/>
+    /// 现算（系统内存 + 当前空闲）；玩家在实例设置里手填数字才转手动。
+    /// </summary>
+    public bool MemoryAuto { get; set; } = true;
 
     public DateTime LastPlayed { get; set; }
 
