@@ -258,27 +258,66 @@ public static class JavaDetector
     }
 
     /// <summary>
-    /// Zulu JDK 直链（Azul CDN，哥哥 2026-12-13 提供；国内可用，解压即用的 zip 版）。
-    /// BMCLAPI 的 /java/list 目前 403，先用这份。
+    /// 直链下载地址（哥哥 2026-12-13 提供；azy 解压即用的 zip 版）。
+    /// 优先微软 OpenJDK（aka.ms，带 arm64），没有的版本（8）用 Adoptium 的 GitHub 直链。
+    /// BMCLAPI 的 /java/list 目前 403，走这些固定路径。
     /// </summary>
-    public static string? ZuluUrl(int requiredMajor) => requiredMajor switch
+    public static string? JdkDownloadUrl(int requiredMajor)
     {
-        25 => "https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip",
-        21 => "https://cdn.azul.com/zulu/bin/zulu21.54.201-ca-jdk21.0.13.1-win_x64.zip",
-        17 => "https://cdn.azul.com/zulu/bin/zulu17.70.201-ca-jdk17.0.21.1-win_x64.zip",
-        11 => "https://cdn.azul.com/zulu/bin/zulu11.92.201-ca-jdk11.0.33.1-win_x64.zip",
-        8 => "https://cdn.azul.com/zulu/bin/zulu8.98.0.201-ca-jdk8.0.514-win_x64.zip",
-        _ => null,
-    };
+        var arm = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture
+                  == System.Runtime.InteropServices.Architecture.Arm64;
+        return requiredMajor switch
+        {
+            25 => arm
+                ? "https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-1-windows-aarch64.zip"
+                : "https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-1-windows-x64.zip",
+            21 => arm
+                ? "https://aka.ms/download-jdk/microsoft-jdk-21.0.13.1-1-windows-aarch64.zip"
+                : "https://aka.ms/download-jdk/microsoft-jdk-21.0.13.1-1-windows-x64.zip",
+            17 => arm
+                ? "https://aka.ms/download-jdk/microsoft-jdk-17.0.21.1-1-windows-aarch64.zip"
+                : "https://aka.ms/download-jdk/microsoft-jdk-17.0.21.1-1-windows-x64.zip",
+            11 => arm
+                ? "https://aka.ms/download-jdk/microsoft-jdk-11.0.33.1-1-windows-aarch64.zip"
+                : "https://aka.ms/download-jdk/microsoft-jdk-11.0.33.1-1-windows-x64.zip",
+            // JDK 8：微软没有发布，用 Adoptium Temurin 8u514（只有 x64）
+            8 => "https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_x64_windows_hotspot_8u514b01.zip",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Zulu JDK 直链（Azul CDN，国内可用）——微软拉不动时的备选，也是哥哥推荐项（游戏性能）。
+    /// <para>命名规则：<c>...-win_x64.zip</c> / <c>...-win_aarch64.zip</c>，同一个版本换后缀即可。
+    /// ⚠️ 实测 11 和 8 只有 x64（aarch64 404），所以 arm64 机器上这两个版本返回 null，
+    /// 由调用方回落到微软 OpenJDK。</para>
+    /// </summary>
+    public static string? ZuluUrl(int requiredMajor)
+    {
+        var arm = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture
+                  == System.Runtime.InteropServices.Architecture.Arm64;
+        var arch = arm ? "aarch64" : "x64";
+        var baseName = requiredMajor switch
+        {
+            25 => "zulu25.38.201-ca-jdk25.0.5.1-win_",
+            21 => "zulu21.54.201-ca-jdk21.0.13.1-win_",
+            17 => "zulu17.70.201-ca-jdk17.0.21.1-win_",
+            11 => "zulu11.92.201-ca-jdk11.0.33.1-win_",
+            8 => "zulu8.98.0.201-ca-jdk8.0.514-win_",
+            _ => null,
+        };
+        if (baseName == null) return null;
+        // 11 / 8 的 aarch64 包不存在（实测 404）
+        if (arm && requiredMajor is 11 or 8) return null;
+        return $"https://cdn.azul.com/zulu/bin/{baseName}{arch}.zip";
+    }
 
     /// <summary>没找到 Java 时给用户看的人话引导。</summary>
     public static string InstallGuideText(int requiredMajor) =>
         $"启动 Minecraft {requiredMajor} 需要 Java {requiredMajor} 或更高版本，但未在电脑上检测到。\n\n" +
-        "直链下载（解压后在 Java 管理页添加里面的 bin\\java.exe）：\n" +
-        (ZuluUrl(requiredMajor) is { } zulu ? $"  · Zulu JDK {requiredMajor}（Azul CDN）：{zulu}\n\n" : "\n") +
-        "其他发行版（任选其一，装完点\"重新检测\"）：\n" +
-        "  · Eclipse Temurin (Adoptium)：https://adoptium.net\n" +
-        "  · Microsoft Build of OpenJDK：https://aka.ms/download-jdk\n" +
-        "  · Azul Zulu：https://www.azul.com/downloads/\n\n" +
-        "也可以在设置页手动指定已安装的 java.exe 路径。";
+        "直链下载（zip 解压后在 Java 管理页添加里面的 bin\\java.exe）：\n" +
+        (JdkDownloadUrl(requiredMajor) is { } ms ? $"  · 主选：{ms}\n" : "") +
+        (ZuluUrl(requiredMajor) is { } zulu ? $"  · 备选（Zulu，Azul CDN）：{zulu}\n" : "") +
+        "\n" +
+        "也可以在 Java 管理页手动指定已安装的 java.exe 路径。";
 }

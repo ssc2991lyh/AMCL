@@ -186,10 +186,7 @@ public sealed partial class InstancesPage : Page
     }
 
     private async void OnJavaMissing(int requiredMajor)
-    {
-        await ShowMessage($"需要 Java {requiredMajor}",
-            Core.JavaDetector.InstallGuideText(requiredMajor), "知道了");
-    }
+        => await Helpers.JavaDownloadPrompt.ShowAsync(XamlRoot, requiredMajor);
 
     private async void OnError(string message)
     {

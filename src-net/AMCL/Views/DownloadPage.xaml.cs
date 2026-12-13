@@ -129,7 +129,7 @@ public sealed partial class DownloadPage : Page
     }
 
     private async void OnJavaMissing(int requiredMajor)
-        => await ShowMessage($"需要 Java {requiredMajor}", Core.JavaDetector.InstallGuideText(requiredMajor));
+        => await Helpers.JavaDownloadPrompt.ShowAsync(XamlRoot, requiredMajor);
 
     // ---------- 左栏分类 ----------
 
