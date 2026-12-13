@@ -67,6 +67,9 @@ public sealed partial class InstanceDetailPage : Page
     private async void CheckServerPack_Click(object sender, RoutedEventArgs e)
         => await VM.CheckServerPackCommand.ExecuteAsync(null);
 
+    private async void UpdateServerPack_Click(object sender, RoutedEventArgs e)
+        => await VM.UpdateServerPackCommand.ExecuteAsync(null);
+
     /// <summary>默认停在「概览」；带了 slug 就落到对应页（内容区按 <see cref="ContentAreas.Parse"/> 认）。</summary>
     private void SelectInitialSection(string? slug)
     {

@@ -1690,6 +1690,8 @@ if (File.Exists(dfsZip))
     }
 }
 
+await AMCL.Core.Smoke.PackEngineTests.RunAsync((name, ok, detail) => Check(name, ok, detail));
+
 Console.WriteLine();
 Console.WriteLine(failed == 0 && skipped == 0
     ? "ALL SMOKE OK"

@@ -54,7 +54,12 @@ public sealed record PackManifest(
     string? ProductName,
     IReadOnlyList<string> RequiredCapabilities,
     IReadOnlyList<PackFile> Files,
-    IReadOnlyDictionary<string, bool> OptionalGroups)
+    IReadOnlyDictionary<string, bool> OptionalGroups,
+    int Withdrawals,
+    int Corrections,
+    int CleanupDirectories,
+    bool HasPackRoot,
+    bool HasConfigPatches)
 {
     public static PackManifest? Parse(string json)
     {
@@ -94,7 +99,12 @@ public sealed record PackManifest(
                 o.Str("minimumPlayerVersion") ?? "",
                 o.Str("changelog") ?? "",
                 o.At("branding")?.Str("productName"),
-                capabilities, files, groups);
+                capabilities, files, groups,
+                o.Arr("withdrawals").Count,
+                o.Arr("corrections").Count,
+                o.Arr("cleanupDirectories").Count,
+                o.At("packRoot") is JsonObject,
+                (o.Arr("configPatches").Count > 0) || (o.At("configPatches") is JsonObject));
         }
         catch
         {

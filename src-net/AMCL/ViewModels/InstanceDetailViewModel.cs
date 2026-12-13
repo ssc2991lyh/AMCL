@@ -848,9 +848,31 @@ public partial class InstanceDetailViewModel : ObservableObject
         ServerPackStatus = "正在向服务器确认…";
         try
         {
-            var result = await Core.ServerPack.PackBindService
-                .TestAsync(binding, CancellationToken.None);
-            ServerPackStatus = result.Ok ? result.Message : "检查失败：" + result.Message;
+            var result = await Core.ServerPack.PackUpdater
+                .CheckAsync(Instance.GameDir!, CancellationToken.None);
+            ServerPackStatus = result.Ok
+                ? Core.ServerPack.PackBindService.Describe(result.Manifest!) + "\n" + result.Message
+                : "检查失败：" + result.Message;
+        }
+        finally
+        {
+            ServerPackBusy = false;
+        }
+    }
+
+    /// <summary>立即执行更新（下载 + 事务替换 + 落状态）。</summary>
+    [RelayCommand]
+    private async Task UpdateServerPackAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Instance.GameDir)) return;
+        ServerPackBusy = true;
+        ServerPackStatus = "正在更新…";
+        try
+        {
+            var progress = new Progress<Core.ServerPack.PackProgress>(p => ServerPackStatus = p.Message);
+            var result = await Core.ServerPack.PackUpdater
+                .UpdateAsync(Instance.GameDir!, progress, CancellationToken.None);
+            ServerPackStatus = result.Ok ? result.Message : "更新失败：" + result.Message;
         }
         finally
         {

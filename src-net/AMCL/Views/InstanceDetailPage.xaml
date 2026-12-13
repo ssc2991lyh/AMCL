@@ -223,6 +223,9 @@
                                     <Button Content="检查更新" Click="CheckServerPack_Click"
                                             Style="{StaticResource CardGhostButtonStyle}"
                                             IsEnabled="{x:Bind VM.HasServerPack, Mode=OneWay}" />
+                                    <Button Content="立即更新" Click="UpdateServerPack_Click"
+                                            Style="{StaticResource CardGhostButtonStyle}"
+                                            IsEnabled="{x:Bind VM.HasServerPack, Mode=OneWay}" />
                                 </StackPanel>
                                 <TextBlock Text="绑定文件是服主在管理端导出的 project-binding.json，或他发的部署包 zip。"
                                            FontSize="11" Opacity="0.5" TextWrapping="Wrap" />

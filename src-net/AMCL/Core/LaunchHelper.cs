@@ -58,6 +58,27 @@ public static class LaunchHelper
             progress?.Report(new(LaunchStage.Files, "文件齐了", 1));
             Helpers.DebugLog.Write("Launch: 文件补全完成");
 
+            // 3.5 梦鱼托管整合包：启动前先跑更新闸门。
+            //     ⚠️ 只有「没有 javaagent」的实例才归我们管——加了 agent 的是阶段一的包，
+            //     还原由玩家端程序负责，两边同时动会抢同一批文件。
+            if (ServerPack.ServerPackLauncher.IsManagedByAmcl(instance))
+            {
+                var packProgress = new Progress<ServerPack.PackProgress>(p2 =>
+                    progress?.Report(new(LaunchStage.Files, p2.Message,
+                        p2.Total > 0 ? (double)p2.Done / p2.Total : 0)));
+                progress?.Report(new(LaunchStage.Files, "正在校验服务器整合包…", 0));
+                var update = await ServerPack.PackUpdater
+                    .UpdateAsync(instance.GameDir ?? services.BaseDir, packProgress)
+                    .ConfigureAwait(false);
+                Helpers.DebugLog.Write($"Launch: 整合包更新 → {update.Ok} {update.Message}");
+                if (!update.Ok)
+                {
+                    // 更新失败就别硬启动：半新半旧进去只会更难查
+                    Helpers.DebugLog.Write("Launch: 整合包更新失败，中止启动: " + update.Message);
+                    throw new InvalidOperationException("服务器整合包更新失败：" + update.Message);
+                }
+            }
+
             // 4. 拉起进程
             progress?.Report(new(LaunchStage.Spawn, "组装启动参数", null));
             // 自动内存：启动时现算（哥哥 2026-12-13），没有实例级强制就不会再是写死的 2048
