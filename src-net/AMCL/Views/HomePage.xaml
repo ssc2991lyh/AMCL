@@ -226,16 +226,16 @@
           哥哥 2026-11-13 标注「删除」——主页留白更干净，背景图操作走右键菜单即可。
         -->
 
-        <!-- 左下：玩家卡片（点击进账户管理页）+ 旁边小箭头弹快速切换 -->
+        <!-- 左下：玩家卡片（点击直接弹切换账号小框；管理入口在小框里的「管理账户」） -->
         <StackPanel Orientation="Horizontal" Spacing="8"
                     HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="28,0,0,24">
+            <!-- 2026-12-13 哥哥：点卡片直接弹切换账号小框，不再跳转账户管理页；右边的箭头删掉 -->
             <Button Padding="16,12" MinWidth="0" MinHeight="0"
                     CornerRadius="12" Background="#CC141E30"
                     BorderBrush="#33FFFFFF" BorderThickness="1"
-                    Click="OpenAccounts_Click"
-                    ToolTipService.ToolTip="打开账户管理">
+                    ToolTipService.ToolTip="切换账号">
                 <StackPanel Orientation="Horizontal" Spacing="14">
-                    <Border Width="56" Height="56" CornerRadius="28"
+                    <Border Width="56" Height="56" CornerRadius="6"
                             Background="{x:Bind VM.AvatarBrush, Mode=OneWay}">
                         <Grid>
                             <Image Source="{x:Bind VM.AvatarSource, Mode=OneWay}" Stretch="Fill"
@@ -250,45 +250,41 @@
                         <TextBlock Text="{x:Bind VM.LoginBadge, Mode=OneWay}" FontSize="12" Foreground="White" Opacity="0.65"/>
                     </StackPanel>
                 </StackPanel>
+                <Button.Flyout>
+                <Flyout x:Name="AccountFlyout" Placement="Top">
+                    <StackPanel Width="300" Spacing="10">
+                        <TextBlock Text="账号" FontWeight="SemiBold"/>
+                        <ListView x:Name="AccountList" MaxHeight="220"
+                                  ItemsSource="{x:Bind VM.Accounts, Mode=OneWay}"
+                                  SelectionChanged="AccountList_SelectionChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AccountItemViewModel">
+                                    <Grid ColumnSpacing="10" Padding="4,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{x:Bind Subtitle}" FontSize="12" Opacity="0.6"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="使用中" FontSize="12"
+                                                   Foreground="#FF7FB2FF" VerticalAlignment="Center"
+                                                   Visibility="{x:Bind IsCurrent}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="＋ 添加账户" Click="AddAccount_Click"/>
+                            <Button Content="管理账户" Click="OpenAccounts_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Flyout>
+                </Button.Flyout>
             </Button>
 
-            <Button Width="40" Height="40" Padding="0" CornerRadius="20" VerticalAlignment="Center"
-                    Background="#CC141E30" BorderBrush="#33FFFFFF" BorderThickness="1"
-                    ToolTipService.ToolTip="快速切换账号">
-                <Button.Flyout>
-                    <Flyout x:Name="AccountFlyout" Placement="Top">
-                        <StackPanel Width="300" Spacing="10">
-                            <TextBlock Text="账号" FontWeight="SemiBold"/>
-                            <ListView x:Name="AccountList" MaxHeight="220"
-                                      ItemsSource="{x:Bind VM.Accounts, Mode=OneWay}"
-                                      SelectionChanged="AccountList_SelectionChanged">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:AccountItemViewModel">
-                                        <Grid ColumnSpacing="10" Padding="4,6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel>
-                                                <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold"/>
-                                                <TextBlock Text="{x:Bind Subtitle}" FontSize="12" Opacity="0.6"/>
-                                            </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="使用中" FontSize="12"
-                                                       Foreground="#FF7FB2FF" VerticalAlignment="Center"
-                                                       Visibility="{x:Bind IsCurrent}"/>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="＋ 添加账户" Click="AddAccount_Click"/>
-                                <Button Content="管理账户" Click="OpenAccounts_Click"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </Flyout>
-                </Button.Flyout>
-                <FontIcon Glyph="&#xE70D;" FontSize="12" Foreground="White"/>
-            </Button>
+
         </StackPanel>
 
         <!-- 右下：启动栏 -->
