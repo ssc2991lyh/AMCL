@@ -39,8 +39,81 @@ public sealed partial class DownloadPage : Page
 
         VM.ErrorRaised += OnError;
         VM.InfoRaised += OnInfo;
+        // 下载前弹「装到哪个实例」+ 依赖确认（哥哥 2026-12-13：默认版本隔离，
+        // 资源要装进实例自己的目录；装模组要查依赖并询问一起装还是只装）
+        VM.PickTargetAsync = PickTargetAsync;
+        VM.PickDependenciesAsync = PickDependenciesAsync;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    /// <summary>下载前选去向：列全部实例（默认版本隔离目录）+「仅下载不安装」。取消返回 null。</summary>
+    private async Task<DownloadTarget?> PickTargetAsync()
+    {
+        var combo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxDropDownHeight = 320,
+            ItemsSource = VM.Targets,
+            DisplayMemberPath = "Label",
+            SelectedItem = VM.SelectedTarget,
+        };
+
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "选哪个实例，模组 / 资源包 / 光影就装进哪个实例自己的目录（版本隔离）。\n"
+                 + "选「仅下载」则落到 AMCL\\downloads 公共文件夹。",
+            Opacity = 0.75,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(combo);
+
+        var dialog = new ContentDialog
+        {
+            Title = "安装到哪个实例？",
+            Content = panel,
+            PrimaryButtonText = "下载",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        return combo.SelectedItem as DownloadTarget;
+    }
+
+    /// <summary>依赖确认：一起安装（true）/ 只装这一个（false）/ 取消（null）。</summary>
+    private async Task<bool?> PickDependenciesAsync(string mainTitle, IReadOnlyList<string> deps)
+    {
+        var list = new StackPanel { Spacing = 4 };
+        foreach (var d in deps)
+            list.Children.Add(new TextBlock { Text = "· " + d, TextWrapping = TextWrapping.Wrap });
+
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"「{mainTitle}」需要以下前置模组才能运行：",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(list);
+
+        var dialog = new ContentDialog
+        {
+            Title = "需要依赖模组",
+            Content = panel,
+            PrimaryButtonText = "一起安装",
+            SecondaryButtonText = "只装这一个",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+        var r = await dialog.ShowAsync();
+        return r switch
+        {
+            ContentDialogResult.Primary => true,
+            ContentDialogResult.Secondary => false,
+            _ => null,
+        };
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

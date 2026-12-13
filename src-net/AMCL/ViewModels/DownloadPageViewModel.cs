@@ -512,6 +512,18 @@ public partial class DownloadPageViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 由页面挂进来的「选安装去向」回调（哥哥 2026-12-13 要求：下载前弹实例选择，选哪个装哪个）。
+    /// 返回 null = 用户取消。页面没挂回调时退回旧行为（用 <see cref="SelectedTarget"/>）。
+    /// </summary>
+    public Func<Task<DownloadTarget?>>? PickTargetAsync;
+
+    /// <summary>
+    /// 由页面挂进来的「依赖确认」回调：参数 = (主资源名, 依赖名列表)。
+    /// 返回 true = 一起安装，false = 只装主资源，null = 取消。
+    /// </summary>
+    public Func<string, IReadOnlyList<string>, Task<bool?>>? PickDependenciesAsync;
+
     /// <summary>下载选中的社区资源到选中去向。</summary>
     public async Task DownloadHitAsync(ModrinthHit hit)
     {
@@ -523,6 +535,11 @@ public partial class DownloadPageViewModel : ObservableObject
                 "暂不支持一键安装。请用浏览器打开项目页手动下载后导入。");
             return;
         }
+
+        // 哥哥 2026-12-13：默认是版本隔离，资源不该堆进公共 downloads——
+        // 下载前先弹实例选择，选哪个实例就装哪个实例
+        var target = PickTargetAsync != null ? await PickTargetAsync() : SelectedTarget;
+        if (target == null) return; // 用户取消
 
         IsBusy = true;
         StatusText = $"正在解析 {hit.Title} 的可用文件…";
@@ -539,9 +556,36 @@ public partial class DownloadPageViewModel : ObservableObject
             }
 
             var file = files.FirstOrDefault(f => f.Primary) ?? files[0];
-            var target = SelectedTarget;
+
+            // ── 依赖检查：装模组时把必需依赖找出来，问用户是一起装还是只装这个 ──
+            var toDownload = new List<(string Title, ModrinthFile File)> { ("", file) };
+            if (hit.ProjectType == "mod" && PickDependenciesAsync != null)
+            {
+                StatusText = "正在检查依赖…";
+                var missingDeps = new List<(string Id, string Title, ModrinthFile File)>();
+                foreach (var depId in file.RequiredDependencyIds)
+                {
+                    if (string.Equals(depId, hit.ProjectId, StringComparison.OrdinalIgnoreCase)) continue;
+                    var dep = await ModrinthClient.ResolveDependencyAsync(
+                        depId, SelectedGameVersionMc, loader);
+                    if (dep != null) missingDeps.Add((depId, dep.Value.Title, dep.Value.File));
+                    else
+                        InfoRaised?.Invoke($"依赖 {depId} 没有适配当前版本/加载器的文件，跳过（模组可能无法启动，请手动确认）");
+                }
+
+                if (missingDeps.Count > 0)
+                {
+                    var choice = await PickDependenciesAsync(
+                        hit.Title, missingDeps.Select(d => d.Title).ToList());
+                    if (choice == null) return; // 取消
+                    if (choice == true)
+                        foreach (var d in missingDeps)
+                            toDownload.Add((d.Title, d.File));
+                }
+            }
+
             string dir;
-            if (target?.InstanceName is { Length: > 0 } name)
+            if (target.InstanceName is { Length: > 0 } name)
             {
                 dir = Path.Combine(_services.GameDirFor(name), subDir);
             }
@@ -550,13 +594,24 @@ public partial class DownloadPageViewModel : ObservableObject
                 dir = Path.Combine(_services.BaseDir, "downloads", subDir);
             }
             Directory.CreateDirectory(dir);
+            var where = target.InstanceName is { Length: > 0 } n2
+                ? $"实例「{n2}」的 {subDir}"
+                : $"AMCL\\downloads\\{subDir}";
 
-            var dest = Path.Combine(dir, file.FileName);
-            StatusText = $"正在下载 {file.FileName}（{file.SizeText}）…";
-            await _services.Downloads.DownloadFileAsync(file.Url, dest, file.Size);
+            var installed = new List<string>();
+            for (var i = 0; i < toDownload.Count; i++)
+            {
+                var (title, f) = toDownload[i];
+                StatusText = toDownload.Count > 1
+                    ? $"正在下载 ({i + 1}/{toDownload.Count}) {f.FileName}（{f.SizeText}）…"
+                    : $"正在下载 {f.FileName}（{f.SizeText}）…";
+                await _services.Downloads.DownloadFileAsync(f.Url, Path.Combine(dir, f.FileName), f.Size);
+                if (title.Length > 0 && title != hit.Title) installed.Add(title);
+            }
 
-            var where = target?.InstanceName is { Length: > 0 } n2 ? $"实例「{n2}」的 {subDir}" : $"AMCL\\downloads\\{subDir}";
-            StatusText = $"已下载 {file.FileName} 到{where}";
+            StatusText = toDownload.Count > 1
+                ? $"已安装 {hit.Title} 和 {installed.Count} 个依赖到{where}"
+                : $"已下载 {file.FileName} 到{where}";
             InfoRaised?.Invoke(StatusText);
         }
         catch (Exception ex)

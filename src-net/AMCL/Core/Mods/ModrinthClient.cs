@@ -29,7 +29,11 @@ public sealed record ModrinthHit(
 }
 
 /// <summary>某个资源版本里的一个可下载文件。</summary>
-public sealed record ModrinthFile(string Url, string FileName, long Size, bool Primary)
+/// <param name="Dependencies">这条<b>版本</b>声明的依赖（(project_id, dependency_type)）。
+/// ⚠️ 依赖挂在版本上而不是文件上，解析版本 JSON 时顺手带出来。</param>
+public sealed record ModrinthFile(
+    string Url, string FileName, long Size, bool Primary,
+    IReadOnlyList<(string ProjectId, string Type)>? Dependencies = null)
 {
     public string SizeText => Size switch
     {
@@ -38,6 +42,12 @@ public sealed record ModrinthFile(string Url, string FileName, long Size, bool P
         >= 1024 => $"{Size / 1024.0:0.#} KB",
         _ => Size + " B",
     };
+
+    /// <summary>必须装 else 主资源跑不起来的依赖（embedded = 已经打在 jar 里，忽略）。</summary>
+    public IEnumerable<string> RequiredDependencyIds => Dependencies?
+        .Where(d => d.Type == "required" && !string.IsNullOrEmpty(d.ProjectId))
+        .Select(d => d.ProjectId)
+        .Distinct() ?? Enumerable.Empty<string>();
 }
 
 /// <summary>
@@ -150,21 +160,71 @@ public static class ModrinthClient
 
         var json = await GetAsync(url.ToString(), ct).ConfigureAwait(false);
         if (JsonNode.Parse(json) is not JsonArray versions) return new List<ModrinthFile>();
+        return ParseVersions(versions);
+    }
 
+    /// <summary>从版本数组里解析出文件（每个版本取 primary 第一个）+ 依赖。拆出来供冒烟测试喂 JSON。</summary>
+    internal static List<ModrinthFile> ParseVersions(JsonArray versions)
+    {
         var files = new List<ModrinthFile>();
         foreach (var v in versions)
         {
+            // 依赖挂在版本上：[{"project_id":"AABBCC","dependency_type":"required"}]
+            var deps = new List<(string, string)>();
+            foreach (var d in v.Arr("dependencies"))
+            {
+                var pid = d.Str("project_id");
+                var dtype = d.Str("dependency_type");
+                if (!string.IsNullOrEmpty(pid) && !string.IsNullOrEmpty(dtype))
+                    deps.Add((pid, dtype!));
+            }
+
             foreach (var f in v.Arr("files"))
             {
                 var fileUrl = f.Str("url");
                 var name = f.Str("filename");
                 if (string.IsNullOrEmpty(fileUrl) || string.IsNullOrEmpty(name)) continue;
-                files.Add(new ModrinthFile(fileUrl, name, f.Long("size"), f.Bool("primary")));
+                files.Add(new ModrinthFile(fileUrl, name, f.Long("size"), f.Bool("primary"), deps));
                 break; // 每个版本只取第一个文件（Modrinth 保证 primary 排第一）
             }
             if (files.Count >= 20) break;
         }
         return files;
+    }
+
+    /// <summary>
+    /// 解析某个依赖项目在当前筛选下的最新文件（装主资源时一起带上依赖用）。
+    /// 过滤条件下没有适配版本就返回 null——宁可不装也别给一个会崩的组合。
+    /// </summary>
+    public static async Task<(string Title, ModrinthFile File)?> ResolveDependencyAsync(
+        string depProjectId, string? gameVersion, string? loader, CancellationToken ct = default)
+    {
+        try
+        {
+            var title = await GetProjectTitleAsync(depProjectId, ct).ConfigureAwait(false);
+            var files = await ListFilesAsync(depProjectId, gameVersion, loader, ct).ConfigureAwait(false);
+            var file = files.FirstOrDefault(f => f.Primary) ?? files.FirstOrDefault();
+            return file == null ? null : (title, file);
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "ModrinthClient.ResolveDependencyAsync(" + depProjectId + ")");
+            return null;
+        }
+    }
+
+    /// <summary>项目标题（依赖确认对话框里要显示人话名字，不能甩一串 project_id）。</summary>
+    public static async Task<string> GetProjectTitleAsync(string projectId, CancellationToken ct = default)
+    {
+        try
+        {
+            var json = await GetAsync($"{Base}/project/{projectId}", ct).ConfigureAwait(false);
+            return (JsonNode.Parse(json) as JsonObject)?.Str("title") ?? projectId;
+        }
+        catch
+        {
+            return projectId;
+        }
     }
 
     /// <summary>

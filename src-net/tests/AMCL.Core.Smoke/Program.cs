@@ -1435,6 +1435,32 @@ Check("真实资源包名：!! 后面是白色粗体，日期段是灰色",
 Check("无格式码就是一段普通文本",
     McFormat.Parse("普通名字") is [{ Color: null, Bold: false, Text: "普通名字" }]);
 
+Console.WriteLine("== 25. 下载依赖链 ==");
+var versionsJson = JsonNode.Parse("""
+[
+  {
+    "files": [{"url":"https://cdn.modrinth.com/a.jar","filename":"bigmod-1.0.jar","size":10,"primary":true}],
+    "dependencies": [
+      {"project_id":"AABBCCDD","dependency_type":"required"},
+      {"project_id":"EEEEFFFF","dependency_type":"embedded"},
+      {"project_id":"","dependency_type":"required"}
+    ]
+  },
+  {
+    "files": [{"url":"https://cdn.modrinth.com/b.jar","filename":"plainmod-2.0.jar","size":5,"primary":true}],
+    "dependencies": []
+  }
+]
+""")!.AsArray();
+var parsed = ModrinthClient.ParseVersions(versionsJson);
+Check("版本 JSON 解析：文件与依赖都拿到",
+    parsed.Count == 2 && parsed[0].FileName == "bigmod-1.0.jar");
+Check("必需依赖：只要 required 且带 project_id 的（embedded/空 id 不算）",
+    parsed[0].RequiredDependencyIds.SequenceEqual(["AABBCCDD"]),
+    string.Join(",", parsed[0].RequiredDependencyIds));
+Check("没有依赖声明的版本：RequiredDependencyIds 为空不炸",
+    parsed[1].RequiredDependencyIds.Any() == false);
+
 Console.WriteLine();
 Console.WriteLine(failed == 0 && skipped == 0
     ? "ALL SMOKE OK"
