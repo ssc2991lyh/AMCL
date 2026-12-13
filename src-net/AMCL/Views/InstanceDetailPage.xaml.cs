@@ -40,12 +40,32 @@ public sealed partial class InstanceDetailPage : Page
         Helpers.DebugLog.Write($"页面加载: InstanceDetailPage(name={name}, section={slug ?? "(概览)"})");
 
         SelectInitialSection(slug);
+        VM.LoadServerPackInfo();
 
         VM.ErrorRaised += OnError;
         VM.InfoRaised += OnInfo;
         VM.Deleted += OnDeleted;
         Unloaded += OnUnloaded;
     }
+
+    /// <summary>选绑定文件（project-binding.json 或部署包 zip），验签通过才写入实例。</summary>
+    private async void PickBinding_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new Windows.Storage.Pickers.FileOpenPicker
+        {
+            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Desktop,
+        };
+        picker.FileTypeFilter.Add(".json");
+        picker.FileTypeFilter.Add(".zip");
+        WinRT.Interop.InitializeWithWindow.Initialize(
+            picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+        var file = await picker.PickSingleFileAsync();
+        if (file == null) return;
+        await VM.BindServerPackAsync(file.Path);
+    }
+
+    private async void CheckServerPack_Click(object sender, RoutedEventArgs e)
+        => await VM.CheckServerPackCommand.ExecuteAsync(null);
 
     /// <summary>默认停在「概览」；带了 slug 就落到对应页（内容区按 <see cref="ContentAreas.Parse"/> 认）。</summary>
     private void SelectInitialSection(string? slug)

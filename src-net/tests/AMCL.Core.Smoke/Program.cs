@@ -1649,6 +1649,47 @@ if (File.Exists(dfsZip))
     }
 }
 
+// ---------- 30. 线上取清单 + 验签（真实服务器，网络不通则跳过） ----------
+{
+    Console.WriteLine("== 30. 线上清单与验签 ==");
+    var zip = @"D:\Users\SeveEpoch\Desktop\purpur-player-deployment-26.2_0.19.4_6-0.3.5-windows-x64.zip";
+    if (!File.Exists(zip))
+    {
+        Console.WriteLine("      (样本 zip 不在了，跳过)");
+    }
+    else
+    {
+        var (binding, msg) = AMCL.Core.ServerPack.PackBindService.ReadBinding(zip);
+        Check("从部署包里读出绑定", binding != null);
+        if (binding != null)
+        {
+            var latest = await AMCL.Core.ServerPack.PackManifestClient
+                .FetchLatestAsync(binding, CancellationToken.None);
+            if (!latest.Ok && (latest.Message.Contains("连不上") || latest.Message.Contains("HTTP")))
+            {
+                Console.WriteLine("      (服务器不可达，跳过线上断言): " + latest.Message);
+            }
+            else
+            {
+                Check("线上清单验签通过: " + latest.Message, latest.Ok);
+                if (latest.Manifest is { } m)
+                {
+                    Check("项目 id 一致", m.ProjectId == binding.ProjectId);
+                    Check("能力集合都在我们声明范围内",
+                        m.RequiredCapabilities.All(c => AMCL.Core.ServerPack.PackManifestClient
+                            .SupportedCapabilities.Contains(c)));
+                    Check("清单里有文件（>500）", m.Files.Count > 500);
+                    Check("序列号有效（>=13）", m.Sequence >= 13);
+                    Console.WriteLine("      " + AMCL.Core.ServerPack.PackBindService
+                        .Describe(m).Replace("\n", " | "));
+                    Console.WriteLine("      能力: " + string.Join(",", m.RequiredCapabilities)
+                        + " | manifestSha256=" + latest.ManifestSha256?[..12] + "…");
+                }
+            }
+        }
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine(failed == 0 && skipped == 0
     ? "ALL SMOKE OK"

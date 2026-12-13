@@ -52,6 +52,7 @@ public sealed record PackManifest(
     string MinimumPlayerVersion,
     string Changelog,
     string? ProductName,
+    IReadOnlyList<string> RequiredCapabilities,
     IReadOnlyList<PackFile> Files,
     IReadOnlyDictionary<string, bool> OptionalGroups)
 {
@@ -78,6 +79,12 @@ public sealed record PackManifest(
                 if (!string.IsNullOrEmpty(id)) groups[id] = g.Bool("defaultInstall");
             }
 
+            var capabilities = o.Arr("requiredCapabilities")
+                .Select(n => n?.ToString())
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v!)
+                .ToList();
+
             return new PackManifest(
                 (int)o.Long("schemaVersion", 1),
                 o.Str("projectId") ?? "",
@@ -87,7 +94,7 @@ public sealed record PackManifest(
                 o.Str("minimumPlayerVersion") ?? "",
                 o.Str("changelog") ?? "",
                 o.At("branding")?.Str("productName"),
-                files, groups);
+                capabilities, files, groups);
         }
         catch
         {

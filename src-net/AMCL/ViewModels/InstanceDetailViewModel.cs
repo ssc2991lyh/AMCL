@@ -791,6 +791,73 @@ public partial class InstanceDetailViewModel : ObservableObject
         }
     }
 
+    // ==================== 服务器整合包（梦鱼托管） ====================
+
+    [ObservableProperty] private bool _serverPackBusy;
+    [ObservableProperty] private bool _hasServerPack;
+    [ObservableProperty] private string _serverPackTitle = "未接入服务器整合包";
+    [ObservableProperty] private string _serverPackStatus = "接入后，启动时会自动校验并补齐服务器发布的内容。";
+
+    /// <summary>页面进来时读一次本地绑定（不发网络请求）。</summary>
+    public void LoadServerPackInfo()
+    {
+        var binding = Core.ServerPack.PackBindService.LoadInstanceBinding(Instance.GameDir ?? "");
+        HasServerPack = binding != null;
+        ServerPackTitle = binding == null
+            ? "未接入服务器整合包"
+            : $"{binding.ProjectId} · {binding.BaseUrl}";
+        ServerPackStatus = binding == null
+            ? "接入后，启动时会自动校验并补齐服务器发布的内容。"
+            : "已接入（点「检查更新」向服务器确认最新版本与签名）。";
+    }
+
+    /// <summary>选完绑定文件后调用：验签通过才写进实例。</summary>
+    public async Task BindServerPackAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(Instance.GameDir)) return;
+        ServerPackBusy = true;
+        ServerPackStatus = "正在校验签名…";
+        try
+        {
+            var result = await Core.ServerPack.PackBindService
+                .BindAsync(Instance.GameDir!, path, CancellationToken.None);
+            ServerPackStatus = result.Ok
+                ? result.Message
+                : "接入失败：" + result.Message;
+            if (result.Ok) LoadServerPackInfo();
+            if (result.Ok) ServerPackStatus = result.Message;
+        }
+        finally
+        {
+            ServerPackBusy = false;
+        }
+    }
+
+    /// <summary>向服务器确认最新版本（已接入才可用）。</summary>
+    [RelayCommand]
+    private async Task CheckServerPackAsync()
+    {
+        var binding = Core.ServerPack.PackBindService.LoadInstanceBinding(Instance.GameDir ?? "");
+        if (binding == null)
+        {
+            ServerPackStatus = "还没接入绑定文件。";
+            return;
+        }
+
+        ServerPackBusy = true;
+        ServerPackStatus = "正在向服务器确认…";
+        try
+        {
+            var result = await Core.ServerPack.PackBindService
+                .TestAsync(binding, CancellationToken.None);
+            ServerPackStatus = result.Ok ? result.Message : "检查失败：" + result.Message;
+        }
+        finally
+        {
+            ServerPackBusy = false;
+        }
+    }
+
     // ==================== 运行设置 ====================
 
     [ObservableProperty] private double _memoryMb;
