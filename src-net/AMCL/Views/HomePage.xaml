@@ -110,7 +110,7 @@
                                                              To="1" Duration="0"/>
                                             <DoubleAnimation Storyboard.TargetName="LaunchInset"
                                                              Storyboard.TargetProperty="Opacity"
-                                                             To="1.7" Duration="0"/>
+                                                             To="1" Duration="0"/>
                                         </Storyboard>
                                     </VisualState>
                                     <VisualState x:Name="Disabled">
@@ -124,7 +124,7 @@
                             </VisualStateManager.VisualStateGroups>
                             <Border Background="#2EFFFFFF" BorderBrush="#4DFFFFFF"
                                     BorderThickness="1" CornerRadius="10"/>
-                            <Border Background="#FFFFFF" Opacity="0.18" CornerRadius="10" x:Name="LaunchHover"/>
+                            <Border Background="#33FFFFFF" Opacity="0" CornerRadius="10" x:Name="LaunchHover"/>
                             <Border CornerRadius="10" x:Name="LaunchInset" Opacity="0">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -184,7 +184,7 @@
                             </VisualStateManager.VisualStateGroups>
                             <!-- 2026-12-13 哥哥：不要套圈、不要字符箭头 → 无底透明按钮 + Fluent 图标 -->
                             <Border Background="Transparent" CornerRadius="8"/>
-                            <Border Background="#FFFFFF" Opacity="0" CornerRadius="8" x:Name="ArrowHover"/>
+                            <Border Background="#26FFFFFF" Opacity="0" CornerRadius="8" x:Name="ArrowHover"/>
                             <FontIcon x:Name="ArrowContent" Glyph="&#xE76C;" FontSize="13"
                                       Foreground="#D9FFFFFF"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -295,7 +295,7 @@
 
         <!-- 右下：启动栏 -->
         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                Margin="0,0,28,24" Padding="18,14" CornerRadius="14" MinWidth="280"
+                Margin="0,0,28,24" Padding="18,14" CornerRadius="14" MinWidth="360"
                 Background="{StaticResource GlassCardBrush}"
                 BorderBrush="{StaticResource GlassStrokeBrush}" BorderThickness="1">
             <StackPanel Spacing="10">
@@ -307,14 +307,12 @@
                 </StackPanel>
                 <TextBlock Text="{x:Bind VM.InstanceName, Mode=OneWay}" FontSize="18" FontWeight="SemiBold"
                            Foreground="{StaticResource GlassTextPrimary}"/>
-                <TextBlock Text="{x:Bind VM.InstanceSub, Mode=OneWay}" FontSize="12"
-                           Foreground="{StaticResource GlassTextSecondary}"/>
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Button Content="启 动" Height="40"
+                    <Button Content="启 动" Height="40" MinWidth="240"
                             Style="{StaticResource LaunchButtonStyle}"
                             Command="{x:Bind VM.LaunchSelectedCommand, Mode=OneWay}"
                             IsEnabled="{x:Bind VM.CanLaunch, Mode=OneWay}"/>
