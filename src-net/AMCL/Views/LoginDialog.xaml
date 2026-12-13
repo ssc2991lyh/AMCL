@@ -12,6 +12,16 @@
     PrimaryButtonClick="PrimaryButton_Click"
     mc:Ignorable="d">
 
+    <StackPanel Spacing="8">
+    <!-- 平台开关（哥哥 2026-12-14）：选 Java 走微软正版登录；Bedrock 目前只放开关，链路等 CodeBuddy -->
+    <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,2,0,4">
+        <TextBlock Text="平台" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+        <ToggleSwitch x:Name="JavaSwitch" OnContent="Java" OffContent="Java" IsOn="True" MinWidth="0" />
+        <ToggleSwitch x:Name="BedrockSwitch" OnContent="Bedrock" OffContent="Bedrock" IsOn="False"
+                      MinWidth="0" IsEnabled="False"
+                      ToolTipService.ToolTip="基岩版账号接入还没做好" />
+    </StackPanel>
+
     <Pivot x:Name="LoginPivot" MinWidth="400" MaxHeight="440" SelectionChanged="Pivot_SelectionChanged">
         <!-- 离线登录 -->
         <PivotItem Header="离线">
@@ -19,7 +29,7 @@
                 <TextBlock Text="离线登录：只需一个昵称，UUID 由昵称稳定生成（与 Java 版启动器一致）。" Opacity="0.7" TextWrapping="Wrap"/>
                 <TextBox Text="{x:Bind VM.Nickname, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          PlaceholderText="游戏内名字"/>
-                <TextBlock Text="离线账号不能进入开在线验证的服务器；需要联机请用 Yggdrasil 外置登录或正版。" Opacity="0.5" FontSize="12" TextWrapping="Wrap"/>
+                <TextBlock Text="离线账号 Java 与基岩版通用（基岩版启动链接入后生效）。" Opacity="0.5" FontSize="12" TextWrapping="Wrap"/>
                 <TextBlock Text="{x:Bind VM.ErrorText, Mode=OneWay}" Foreground="#FFFF5C5C" TextWrapping="Wrap"/>
             </StackPanel>
         </PivotItem>
@@ -88,10 +98,11 @@
                         Command="{x:Bind VM.CancelMicrosoftLoginCommand}"
                         Visibility="{x:Bind VM.MsWaiting, Mode=OneWay}" />
 
-                <TextBlock Text="需要一个已购买 Minecraft Java 版的微软账号（Xbox 档案也要有）。登录状态会存下来，之后启动自动续期。"
+                <TextBlock Text="需要一个已购买 Minecraft Java 版的微软账号（Xbox 档案也要有）。"
                            Opacity="0.5" FontSize="12" TextWrapping="Wrap"/>
                 <TextBlock Text="{x:Bind VM.ErrorText, Mode=OneWay}" Foreground="#FFFF5C5C" TextWrapping="Wrap"/>
             </StackPanel>
         </PivotItem>
     </Pivot>
+    </StackPanel>
 </ContentDialog>

@@ -55,12 +55,16 @@ public partial class InstanceDetailViewModel : ObservableObject
 {
     private readonly CoreServices _services;
 
+    /// <summary>构造线程的调度器：后台探测完成后用它回 UI 线程改行属性。</summary>
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue? _uiDispatcher;
+
     /// <summary>实例已被删除（阻止页面卸载时的自动落盘把实例复活）。</summary>
     private bool _deleted;
 
     public InstanceDetailViewModel(CoreServices services, string instanceName)
     {
         _services = services;
+        _uiDispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         Instance = InstanceStore.Load(services.BaseDir).FirstOrDefault(i => i.Name == instanceName)
                    ?? throw new InvalidOperationException("实例不存在：" + instanceName);
 
@@ -80,6 +84,8 @@ public partial class InstanceDetailViewModel : ObservableObject
             new("概览", "\uE80F", DetailSection.Overview),
             new("设置", "\uE713", DetailSection.Settings),
         };
+        var isVanilla = string.IsNullOrWhiteSpace(Instance.Loader)
+                        || string.Equals(Instance.Loader, "vanilla", StringComparison.OrdinalIgnoreCase);
         ContentNav = new List<NavItem>
         {
             new("模组", "\uE74C", DetailSection.Content, ContentArea.Mod),
@@ -90,6 +96,11 @@ public partial class InstanceDetailViewModel : ObservableObject
             new("投影原理图", "\uE7C5", DetailSection.Content, ContentArea.Schematic),
             new("服务器", "\uE774", DetailSection.Content, ContentArea.Server),
         };
+        if (isVanilla)
+        {
+            ContentNav.RemoveAll(n => n.Area is ContentArea.Mod or ContentArea.Schematic);
+        }
+        IsVanillaInstance = isVanilla;
 
         RefreshContent();
         RefreshLog();
@@ -121,8 +132,17 @@ public partial class InstanceDetailViewModel : ObservableObject
 
     public bool HasIcon => IconSource != null;
 
+    /// <summary>个性化卡里图标那行说明：没自定义图标时写「实例默认图标」，有自定义图标就空着。</summary>
+    public string IconCaption => HasIcon ? "" : "实例默认图标";
+
+    public bool HasIconCaption => !HasIcon;
+
     partial void OnIconSourceChanged(Microsoft.UI.Xaml.Media.ImageSource? value)
-        => OnPropertyChanged(nameof(HasIcon));
+    {
+        OnPropertyChanged(nameof(HasIcon));
+        OnPropertyChanged(nameof(IconCaption));
+        OnPropertyChanged(nameof(HasIconCaption));
+    }
 
     /// <summary>这个是自定义图（不是加载器默认图）才允许「恢复默认」。</summary>
     public bool HasCustomIcon => !string.IsNullOrWhiteSpace(Instance.IconPath);
@@ -179,6 +199,12 @@ public partial class InstanceDetailViewModel : ObservableObject
 
     public List<NavItem> GameNav { get; }
     public List<NavItem> ContentNav { get; }
+
+    /// <summary>裸原版实例（没有加载器）。</summary>
+    public bool IsVanillaInstance { get; private set; }
+
+    /// <summary>概览快捷方式里「模组」按钮是否显示。</summary>
+    public bool ShowModShortcut => !IsVanillaInstance;
 
     [ObservableProperty] private DetailSection _section = DetailSection.Overview;
 
@@ -348,6 +374,32 @@ public partial class InstanceDetailViewModel : ObservableObject
         RefreshContent();
     }
 
+    /// <summary>
+    /// 服务器页：后台逐个探测（PCL 同款 status 协议），把「在线人数 / 延迟」写到行上。
+    /// 只是展示，失败就标离线，不打扰玩家。
+    /// </summary>
+    private async Task PingServersAsync()
+    {
+        var targets = Items
+            .Where(r => r.Item.Path.EndsWith("servers.dat", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(r.Subtitle))
+            .Select(r => (Row: r, Address: r.Subtitle))
+            .ToList();
+        if (targets.Count == 0) return;
+
+        foreach (var target in targets) target.Row.PingText = "探测中…";
+
+        await Task.WhenAll(targets.Select(async target =>
+        {
+            var status = await Core.ServerPing.PingAsync(target.Address).ConfigureAwait(false);
+            var text = status.Ok
+                ? $"在线 {status.Online}/{status.Max} · {status.LatencyMs} ms"
+                  + (string.IsNullOrEmpty(status.VersionName) ? "" : $" · {status.VersionName}")
+                : $"离线（{status.Error}）";
+            _uiDispatcher?.TryEnqueue(() => target.Row.PingText = text);
+        })).ConfigureAwait(false);
+    }
+
     /// <summary>按当前类型重扫目录。切类型、增删改之后都要调。</summary>
     [RelayCommand]
     public void RefreshContent()
@@ -370,6 +422,8 @@ public partial class InstanceDetailViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasNoItems));
+
+        if (CurrentArea == ContentArea.Server) _ = PingServersAsync();
 
         // 图标：先看本地缓存（纯读盘，很快）；jar / zip 自带图（模组 logoFile、资源包 pack.png）
         // 的顺便抽出来——放后台抽，一次要开上百个 zip，串在 UI 线程会明显卡一下
@@ -503,6 +557,25 @@ public partial class InstanceDetailViewModel : ObservableObject
     }
 
     /// <summary>在资源管理器里定位选中条目（双击列表项）。</summary>
+    /// <summary>双击截图行：用系统默认看图程序打开这张图。</summary>
+    public void OpenImage(ContentRow? row)
+    {
+        var path = row?.Item.Path;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path)
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "OpenImage " + path);
+            ErrorRaised?.Invoke("打不开这张图: " + ex.Message);
+        }
+    }
+
     public void RevealItem(ContentRow? row)
     {
         var target = row?.Item.Path;
@@ -927,6 +1000,19 @@ public partial class InstanceDetailViewModel : ObservableObject
     // ==================== 运行设置 ====================
 
     [ObservableProperty] private double _memoryMb;
+
+    /// <summary>全屏启动（默认不勾；勾了记住）。关掉才显示窗口大小。</summary>
+    [ObservableProperty] private bool _fullscreen;
+
+    /// <summary>窗口大小输入框是否可见（全屏时不显示）。</summary>
+    public bool WindowSizeVisible => !Fullscreen;
+
+    partial void OnFullscreenChanged(bool value)
+    {
+        Instance.Fullscreen = value;
+        SaveToDisk();
+        OnPropertyChanged(nameof(WindowSizeVisible));
+    }
 
     /// <summary>内存跟随全局：每次启动按系统内存 + 当前空闲现算（哥哥 2026-12-13 要求）。</summary>
     [ObservableProperty] private bool _memoryFollowGlobal = true;

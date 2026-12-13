@@ -37,6 +37,9 @@ public sealed class GameInstance
     /// </summary>
     public int MemoryMb { get; set; } = MemoryPlan.AutoMb();
 
+    /// <summary>这个实例是否全屏启动（哥哥 2026-12-14：默认不勾，勾了就记住）。</summary>
+    public bool Fullscreen { get; set; }
+
     /// <summary>
     /// 内存是否「跟随全局」（默认是）。跟随 = 每次启动按 <see cref="MemoryPlan.AutoMb"/>
     /// 现算（系统内存 + 当前空闲）；玩家在实例设置里手填数字才转手动。

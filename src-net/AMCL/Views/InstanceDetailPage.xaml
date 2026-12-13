@@ -286,8 +286,9 @@
                                            Visibility="{x:Bind VM.HasIcon, Mode=OneWay}" />
                                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="实例图标" FontSize="13" />
-                                        <TextBlock Text="不设就用加载器默认图；换过之后列表卡片和页头都会跟着变。"
-                                                   FontSize="11" Opacity="0.5" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind VM.IconCaption, Mode=OneWay}"
+                                                   FontSize="11" Opacity="0.5" TextWrapping="Wrap"
+                                                   Visibility="{x:Bind VM.HasIconCaption, Mode=OneWay}" />
                                     </StackPanel>
                                     <Button Grid.Column="2" Content="更换图标…" Click="ChangeIcon_Click"
                                             VerticalAlignment="Center" />
@@ -364,7 +365,8 @@
                                     <Button Grid.Row="0" Grid.Column="1" Content="存档" HorizontalAlignment="Stretch"
                                             Command="{x:Bind VM.OpenDirCommand}" CommandParameter="saves" />
                                     <Button Grid.Row="0" Grid.Column="2" Content="模组" HorizontalAlignment="Stretch"
-                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="mods" />
+                                            Command="{x:Bind VM.OpenDirCommand}" CommandParameter="mods"
+                                            Visibility="{x:Bind VM.ShowModShortcut, Mode=OneWay}" />
                                     <Button Grid.Row="0" Grid.Column="3" Content="资源包" HorizontalAlignment="Stretch"
                                             Command="{x:Bind VM.OpenDirCommand}" CommandParameter="resourcepacks" />
                                     <Button Grid.Row="1" Grid.Column="0" Content="光影" HorizontalAlignment="Stretch"
@@ -486,6 +488,7 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
                                     <!-- 内存（默认跟随全局：按系统内存 + 当前空闲现算） -->
@@ -527,10 +530,19 @@
                                                HorizontalAlignment="Right" MaxWidth="220"
                                                TextTrimming="CharacterEllipsis" />
 
-                                    <!-- 窗口尺寸 -->
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="窗口大小"
+                                    <!-- 全屏（默认不勾；勾了记住，全屏时不显示窗口大小） -->
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="全屏"
                                                Style="{StaticResource FieldLabelStyle}" />
-                                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <ToggleSwitch Grid.Row="2" Grid.Column="1" MinWidth="0"
+                                                  OnContent="全屏启动" OffContent="窗口模式"
+                                                  IsOn="{x:Bind VM.Fullscreen, Mode=TwoWay}" />
+
+                                    <!-- 窗口尺寸（只在窗口模式下显示） -->
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="窗口大小"
+                                               Style="{StaticResource FieldLabelStyle}"
+                                               Visibility="{x:Bind VM.WindowSizeVisible, Mode=OneWay}" />
+                                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                                Visibility="{x:Bind VM.WindowSizeVisible, Mode=OneWay}">
                                         <NumberBox Value="{x:Bind VM.WindowWidth, Mode=TwoWay}"
                                                    Minimum="320" Maximum="7680" SpinButtonPlacementMode="Compact"
                                                    Width="120" />
@@ -541,9 +553,9 @@
                                     </StackPanel>
 
                                     <!-- 额外 JVM 参数 -->
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="额外 JVM 参数"
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="额外 JVM 参数"
                                                Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                    <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2"
                                              Text="{x:Bind VM.ExtraJvmArgs, Mode=TwoWay}"
                                              PlaceholderText="例如 -XX:+UseG1GC -Dfile.encoding=UTF-8（留空即用默认）"
                                              FontFamily="Consolas" FontSize="12" />
@@ -689,6 +701,11 @@
                                             <helpers:McTextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontSize="13" />
                                             <TextBlock Text="{x:Bind Subtitle}" FontSize="11" Opacity="0.5"
                                                        TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{x:Bind PingText, Mode=OneWay}" FontSize="11"
+                                                       Opacity="0.6" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                       Visibility="{x:Bind HasPingText, Mode=OneWay}" />
+
                                             <TextBlock Text="{x:Bind UpdateText, Mode=OneWay}" FontSize="11"
                                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                                        TextTrimming="CharacterEllipsis"

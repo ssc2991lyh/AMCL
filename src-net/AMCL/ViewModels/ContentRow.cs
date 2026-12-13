@@ -24,6 +24,13 @@ public sealed partial class ContentRow : ObservableObject
     public string Title => Item.DisplayTitle;
     public string Subtitle => Item.Subtitle;
     public bool IsDisabled => Item.IsDisabled;
+
+    /// <summary>服务器探测结果（MOTD/在线/延迟），只有「服务器」页会填。</summary>
+    [ObservableProperty] private string _pingText = "";
+
+    public bool HasPingText => !string.IsNullOrEmpty(PingText);
+
+    partial void OnPingTextChanged(string value) => OnPropertyChanged(nameof(HasPingText));
     public string RawName => Item.Name;
     public bool IsFolder => Item.IsFolder;
 

@@ -51,8 +51,6 @@
 
             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="实例文件夹" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock Text="实例 / 版本 / 资源 / 存档都挂在选中的文件夹下；切换需要重启 AMCL 才生效"
-                           FontSize="12" Opacity="0.6" />
             </StackPanel>
 
             <Button Grid.Column="2" Content="添加文件夹…" Click="AddFolder_Click"

@@ -27,7 +27,13 @@
 
                 <TextBlock Text="账户" FontWeight="SemiBold" Margin="10,6,10,0" />
 
-                <ListView Grid.Row="1" ItemsSource="{x:Bind VM.Accounts, Mode=OneWay}"
+                <Grid Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                <ListView Grid.Row="0" ItemsSource="{x:Bind VM.Accounts, Mode=OneWay}"
                           SelectedItem="{x:Bind VM.Selected, Mode=TwoWay}"
                           SelectionMode="Single" IsItemClickEnabled="False">
                     <ListView.ItemContainerStyle>
@@ -71,6 +77,20 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+
+                <!-- 基岩版账号（哥哥 2026-12-14）：先立分类与说明，实际登录等基岩链路 -->
+                <StackPanel Grid.Row="1" Spacing="4" Margin="6,10,6,2">
+                    <TextBlock Text="基岩版账号" FontSize="12" FontWeight="SemiBold" Opacity="0.75" />
+                    <TextBlock Text="只有确定购买了 Minecraft Bedrock Edition for Windows 的账户才可以添加。"
+                               FontSize="10.5" Opacity="0.5" TextWrapping="Wrap" />
+                    <Border CornerRadius="6" Padding="10,7" Margin="0,2,0,0"
+                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            Opacity="0.6">
+                        <TextBlock Text="基岩版账号接入中…" FontSize="12" Opacity="0.7" />
+                    </Border>
+                </StackPanel>
+                </Grid>
 
                 <Button Grid.Row="2" HorizontalAlignment="Stretch" Margin="4,0,4,2"
                         Click="AddAccount_Click">

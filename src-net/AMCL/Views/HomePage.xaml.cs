@@ -5,6 +5,7 @@ using AMCL.Helpers;
 using AMCL.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
 
@@ -70,6 +71,33 @@ public sealed partial class HomePage : Page
     private async void OnError(string message) => await ShowMessage("出错了", message);
 
     private async void OnInfo(string message) => await ShowMessage("提示", message);
+
+    /// <summary>点启动栏右侧的 ↑：弹实例菜单（只切换，不启动。哥哥 2026-12-14）。</summary>
+    private void InstancePicker_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Flyout: { } flyout }) flyout.ShowAt(sender as Button);
+    }
+
+    private void OpenInstancesFromPicker_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Parent: Panel panel })
+        {
+            var flyout = FindParentFlyout(panel);
+            flyout?.Hide();
+        }
+        VM.OpenInstancesCommand.Execute(null);
+    }
+
+    private static Flyout? FindParentFlyout(DependencyObject start)
+    {
+        var current = start;
+        while (current != null)
+        {
+            if (current is FlyoutPresenter presenter && presenter.Parent is Flyout f) return f;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
 
     private async System.Threading.Tasks.Task ShowMessage(string title, string message)
     {

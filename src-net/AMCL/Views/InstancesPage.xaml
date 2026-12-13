@@ -69,57 +69,78 @@
         </Grid>
 
         <!--
-          实例文件夹条。
-          原来是「已登录：xxx（外置登录）+ 切换账户」——哥哥 2026-11-13 标注：
-          「不要这个，改成实例文件夹选择」。账户信息在主页头像卡片和账户管理页都有，这里不重复。
-          2026-12-12 哥哥又标注：「改成可以添加的下拉框，可以添加文件夹，以便多文件夹管理」+
-          「改成一个进入单界面的按钮 belike >，然后添加新页面」——所以这里只剩
-          下拉框（最后一行是「＋ 添加文件夹…」）和一个「>」角标按钮，详细管理去 GameFoldersPage。
+          实例文件夹条：左 Java / 右 Bedrock 各占一半（哥哥 2026-12-14 标注）。
+          右上角的小箭头进实例文件夹管理页（添加 / 切换 / 移除）。
+          Bedrock 那半现在是占位：等基岩版启动链做好再接（CodeBuddy 接手）。
         -->
-        <Border Grid.Row="1" Padding="14,8" CornerRadius="8"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <Grid ColumnSpacing="10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <Grid Grid.Row="1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-                <FontIcon Grid.Column="0" Glyph="&#xE8B7;" FontSize="15" Opacity="0.55"
-                          VerticalAlignment="Center" />
+            <!-- Java 实例文件夹 -->
+            <Border Grid.Column="0" Padding="14,8" CornerRadius="8"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                    <TextBlock Text="实例文件夹" FontSize="11" Opacity="0.5" />
-                    <ComboBox x:Name="RootCombo" HorizontalAlignment="Stretch" MinWidth="300"
-                              SelectionChanged="RootCombo_SelectionChanged"
-                              ToolTipService.ToolTip="下拉切换文件夹；选「添加文件夹…」可以把别的目录加进列表">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:GameFolderOption">
-                            <!-- 2026-12-13 哥哥标注：项里不要再放图标（条左边已有一个），「使用中」角标也去掉
-                                 ——已经选中显示在这个框里了，不用反复说明状态 -->
-                            <Grid ColumnSpacing="8" MinHeight="26">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{x:Bind Name}" FontSize="12.5"
-                                           VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Detail}" FontSize="11.5"
-                                           Opacity="0.5" TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center" Margin="8,0,0,0" />
-                            </Grid>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                    </ComboBox>
-                </StackPanel>
+                    <FontIcon Grid.Column="0" Glyph="&#xE8B7;" FontSize="15" Opacity="0.55"
+                              VerticalAlignment="Center" />
 
-                <!-- 「打开」按钮 2026-12-13 哥哥标注去掉；「>」也不要按钮外壳，直接一个裸箭头 -->
-                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="14" Opacity="0.75"
-                          VerticalAlignment="Center" Tapped="ManageGameFolders_Tapped"
-                          ToolTipService.ToolTip="进入实例文件夹管理页（添加 / 切换 / 移除）" />
-            </Grid>
-        </Border>
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Text="Java 实例文件夹" FontSize="11" Opacity="0.5" />
+                        <ComboBox x:Name="RootCombo" HorizontalAlignment="Stretch" MinWidth="240"
+                                  SelectionChanged="RootCombo_SelectionChanged"
+                                  ToolTipService.ToolTip="下拉切换文件夹；选「添加文件夹…」可以把别的目录加进列表">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:GameFolderOption">
+                                    <Grid ColumnSpacing="8" MinHeight="26">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{x:Bind Name}" FontSize="12.5"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Detail}" FontSize="11.5"
+                                                   Opacity="0.5" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="14" Opacity="0.75"
+                              VerticalAlignment="Center" Tapped="ManageGameFolders_Tapped"
+                              ToolTipService.ToolTip="进入实例文件夹管理页（添加 / 切换 / 移除）" />
+                </Grid>
+            </Border>
+
+            <!-- Bedrock 实例文件夹（占位：切换不了，只说明现在是空的） -->
+            <Border Grid.Column="1" Padding="14,8" CornerRadius="8"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    Opacity="0.65">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Grid.Column="0" Glyph="&#xE8B7;" FontSize="15" Opacity="0.55"
+                              VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Text="Bedrock 实例文件夹" FontSize="11" Opacity="0.5" />
+                        <TextBlock Text="基岩版启动链还没接，暂时空着" FontSize="12.5" Opacity="0.7" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
 
         <!-- 实例卡片列表 -->
         <Grid Grid.Row="2">
@@ -178,6 +199,11 @@
                                                   Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                                   ToolTipService.ToolTip="已收藏"
                                                   Visibility="{x:Bind IsFavorite}" />
+                                        <!-- 平台标签（哥哥 2026-12-14：每行在加载器标签之前先挂 Java；Bedrock 标签预留） -->
+                                        <Border Background="{ThemeResource SystemFillColorSuccessBrush}"
+                                                CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                                            <TextBlock Text="Java" FontSize="11" Foreground="White" />
+                                        </Border>
                                         <Border Background="{ThemeResource AccentFillColorSecondaryBrush}"
                                                 CornerRadius="4" Padding="6,1"
                                                 VerticalAlignment="Center"

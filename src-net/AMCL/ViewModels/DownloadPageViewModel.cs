@@ -78,6 +78,11 @@ public partial class DownloadPageViewModel : ObservableObject
 
     // ---------- 面板可见性（x:Bind 直读，切换分类时手动 Notify） ----------
 
+    /// <summary>基岩版（空页占位，等基岩启动链做好再接，CodeBuddy 那边负责）。</summary>
+    public const string BedrockId = "bedrock";
+
+    public bool IsBedrock => CategoryId == BedrockId;
+
     public bool IsCommunity => CommunityIds.Contains(CategoryId);
     public bool IsVanilla => CategoryId == VanillaId;
 
@@ -86,7 +91,7 @@ public partial class DownloadPageViewModel : ObservableObject
     public bool HasWebsite => IsWebsiteOnly;
     public string? WebsiteUrl => LoaderCatalog.Website(CategoryId);
 
-    public bool ShowVersionList => !IsCommunity && !IsWebsiteOnly;
+    public bool ShowVersionList => !IsBedrock && !IsCommunity && !IsWebsiteOnly;
     public bool ShowGameVersionPicker => ShowVersionList && !IsVanilla && LoaderCatalog.NeedsGameVersion(CategoryId);
     public bool ShowVanillaFilter => IsVanilla;
     public bool ShowExportButton => ShowVersionList && !IsVanilla;
@@ -101,7 +106,8 @@ public partial class DownloadPageViewModel : ObservableObject
 
     private void ApplyCategory()
     {
-        CategoryTitle = IsVanilla ? "Minecraft" : IsCommunity
+        CategoryTitle = IsBedrock ? "Bedrock MC"
+            : IsVanilla ? "Java MC" : IsCommunity
             ? (ModrinthClient.ProjectTypes.FirstOrDefault(t => t.Id == CategoryId).Label ?? CategoryId)
             : LoaderCatalog.Display(CategoryId);
         GroupLabel = IsCommunity ? "社区资源" : "安装";
@@ -111,6 +117,16 @@ public partial class DownloadPageViewModel : ObservableObject
         Versions.Clear();
         SelectedVersion = null;
         StatusText = "";
+        if (IsBedrock)
+        {
+            // 空页：不列版本、不给主操作（基岩版下载还没接）
+            OnPropertyChanged(nameof(IsBedrock));
+            OnPropertyChanged(nameof(IsCommunity));
+            OnPropertyChanged(nameof(IsVanilla));
+            OnPropertyChanged(nameof(ShowVersionList));
+            OnPropertyChanged(nameof(ShowExportButton));
+            return;
+        }
         ExportLabel = IsVanilla ? "安装这个版本" : "导出安装 Jar";
 
         OnPropertyChanged(nameof(IsCommunity));

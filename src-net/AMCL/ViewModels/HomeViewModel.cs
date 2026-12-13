@@ -154,6 +154,33 @@ public partial class HomeViewModel : ObservableObject
         _dispatcher?.TryEnqueue(() => AvatarSource = source);
     }
 
+    /// <summary>启动栏右侧箭头弹出的实例菜单（图标 + 名称），只切换不启动（哥哥 2026-12-14）。</summary>
+    public ObservableCollection<HomeInstanceOption> InstanceOptions { get; } = new();
+
+    private void RefreshInstanceOptions()
+    {
+        InstanceOptions.Clear();
+        foreach (var inst in _instances.Where(i => i.Kind == InstanceKind.Java)
+                     .OrderByDescending(i => i.LastPlayed))
+        {
+            var id = inst.Id;
+            var option = new HomeInstanceOption(inst.Name, inst.IconPath, inst.Id == _selected?.Id,
+                () => SwitchInstance(id));
+            InstanceOptions.Add(option);
+        }
+    }
+
+    /// <summary>切到另一个实例：只改「当前要启动哪个」，不动游戏进程。</summary>
+    public void SwitchInstance(string instanceId)
+    {
+        var target = _instances.FirstOrDefault(i => i.Id == instanceId);
+        if (target == null) return;
+        _services.Settings.SelectedInstanceId = instanceId;
+        SettingsStore.Save(_services.AppDataDir, _services.Settings);
+        RefreshInstance();
+        RefreshInstanceOptions();
+    }
+
     private void RefreshInstance()
     {
         _instances = InstanceStore.Load(_services.BaseDir);
@@ -175,6 +202,7 @@ public partial class HomeViewModel : ObservableObject
             InstanceSub = "去实例管理创建一个吧";
             CanLaunch = false;
         }
+        RefreshInstanceOptions();
     }
 
     private void RefreshBackground()
