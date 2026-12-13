@@ -65,3 +65,8 @@ publish.log
 publish-aot.log
 amcl-run.out
 *.err.log
+
+# AI 之间的纸条（2026-12-13 哥哥要求：不进仓库）
+*-NOTE.md
+*-REPLY.md
+BEDROCK-P1-*.md

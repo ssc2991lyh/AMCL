@@ -1547,6 +1547,108 @@ if (File.Exists(dfsZip))
     }
 }
 
+// ---------- 28. 整合包识别：Modrinth / CurseForge / 普通包 ----------
+{
+    Console.WriteLine("== 28. 整合包识别（四种） ==");
+    var packTmp = Path.Combine(Path.GetTempPath(), "amcl-pack-probe-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(packTmp);
+    try
+    {
+        // Modrinth
+        var mr = Path.Combine(packTmp, "test.mrpack");
+        using (var zip = System.IO.Compression.ZipFile.Open(mr, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var e = zip.CreateEntry("modrinth.index.json");
+            using var w = new StreamWriter(e.Open());
+            w.Write("""
+            {
+              "name": "Test MR Pack",
+              "dependencies": { "minecraft": "1.20.1", "fabric-loader": "0.15.11" },
+              "files": [
+                { "path": "mods/a.jar", "fileSize": 100, "downloads": ["https://example.com/a.jar"], "env": { "client": "required" } }
+              ]
+            }
+            """);
+        }
+        var p1 = AMCL.Core.PackImport.PackImportService.Probe(mr);
+        Check("识别 Modrinth 包（版本 + 加载器 + 文件数）",
+            p1.Kind == AMCL.Core.PackImport.PackKind.Modrinth && p1.McVersion == "1.20.1"
+            && p1.LoaderId == "fabric" && p1.FileCount == 1);
+
+        // CurseForge
+        var cf = Path.Combine(packTmp, "test-cf.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(cf, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var e = zip.CreateEntry("manifest.json");
+            using var w = new StreamWriter(e.Open());
+            w.Write("""
+            {
+              "manifestType": "minecraftModpack", "name": "Test CF Pack",
+              "minecraft": { "version": "1.21.1", "modLoaders": [{ "id": "neoforge-21.1.80", "primary": true }] },
+              "files": [ { "projectID": 111, "fileID": 222, "required": true } ]
+            }
+            """);
+        }
+        var p2 = AMCL.Core.PackImport.PackImportService.Probe(cf);
+        Check("识别 CurseForge 包（primary 加载器解析）",
+            p2.Kind == AMCL.Core.PackImport.PackKind.CurseForge && p2.McVersion == "1.21.1"
+            && p2.LoaderId == "neoforge" && p2.LoaderVersion == "21.1.80" && p2.FileCount == 1);
+
+        // 普通实例包
+        var plain = Path.Combine(packTmp, "plain.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(plain, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Put(string name, string content)
+            {
+                var e = zip.CreateEntry(name);
+                using var w = new StreamWriter(e.Open());
+                w.Write(content);
+            }
+            Put("mods/example.jar", "jar-bytes");
+            Put("config/test.txt", "cfg");
+            Put("options.txt", "lang:zh_CN");
+        }
+        var p3 = AMCL.Core.PackImport.PackImportService.Probe(plain);
+        Check("识别普通整合包（无版本信息但含 mods）",
+            p3.Kind == AMCL.Core.PackImport.PackKind.PlainInstance && p3.McVersion == null);
+
+        // 含版本目录的普通包
+        var withVer = Path.Combine(packTmp, "withver.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(withVer, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var e = zip.CreateEntry("versions/1.20.1-Fabric_0.15.11/1.20.1-Fabric_0.15.11.json");
+            using var w = new StreamWriter(e.Open());
+            w.Write("""{ "id": "1.20.1-Fabric_0.15.11", "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient" }""");
+        }
+        var p4 = AMCL.Core.PackImport.PackImportService.Probe(withVer);
+        Check("识别含版本目录的普通包（版本 id + 加载器）",
+            p4.Kind == AMCL.Core.PackImport.PackKind.PlainInstance
+            && p4.McVersion == "1.20.1-Fabric_0.15.11" && p4.LoaderId == "fabric");
+
+        // ---------- 29. 普通包真正导入 ----------
+        Console.WriteLine("== 29. 普通整合包 → 生成实例 ==");
+        var baseDir = Path.Combine(packTmp, "game");
+        var services = new AMCL.Core.CoreServices(baseDir);
+        var importResult = await AMCL.Core.PackImport.PackInstaller.ImportAsync(
+            services, plain, p3, null, CancellationToken.None);
+        Check("导入成功", importResult.Ok);
+        var saved = AMCL.Core.InstanceStore.Load(baseDir).FirstOrDefault();
+        Check("实例已注册（GameDir 在 games 下）",
+            saved != null && saved.GameDir != null && saved.GameDir.Contains("games"
+                + Path.DirectorySeparatorChar));
+        Check("mods / config / options.txt 都解压到位",
+            saved != null && File.Exists(Path.Combine(saved.GameDir!, "mods", "example.jar"))
+            && File.Exists(Path.Combine(saved.GameDir!, "options.txt")));
+        Check("没有版本信息时提示用户后续选择版本",
+            importResult.Message.Contains("没有版本信息"));
+        if (saved != null) Console.WriteLine("      实例: " + saved.Name + " | GameDir=" + saved.GameDir);
+    }
+    finally
+    {
+        try { Directory.Delete(packTmp, recursive: true); } catch { /* 忽略 */ }
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine(failed == 0 && skipped == 0
     ? "ALL SMOKE OK"

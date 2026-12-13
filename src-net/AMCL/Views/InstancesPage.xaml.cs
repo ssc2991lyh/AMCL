@@ -166,43 +166,70 @@ public sealed partial class InstancesPage : Page
     /// 「新建实例」跳资源下载页（原版分类）——版本选择、加载器导出都在那边，
     /// 这里再放一个版本下拉框等于两份逻辑，容易走岔。
     /// </summary>
-    /// <summary>
-    /// 导入梦鱼（DreamingFish）服务器整合包部署包：
-    /// 识别 → 验签 → 解压到 versions\&lt;版本id&gt; → 取回版本 JSON 与客户端 jar → 注册实例。
-    /// 其余托管文件由玩家端在首次启动时自己还原（2026-12-13 哥哥确认的路线）。
-    /// </summary>
-    private async void ImportServerPack_Click(object sender, RoutedEventArgs e)
+    private async void ImportPackZip_Click(object sender, RoutedEventArgs e)
     {
         var picker = new Windows.Storage.Pickers.FileOpenPicker
         {
             SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Desktop,
         };
         picker.FileTypeFilter.Add(".zip");
+        picker.FileTypeFilter.Add(".mrpack");
         WinRT.Interop.InitializeWithWindow.Initialize(
             picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
         var file = await picker.PickSingleFileAsync();
-        if (file == null) return;
+        if (file != null) await ImportPackAsync(file.Path);
+    }
 
-        var (pack, message) = Core.ServerPack.PackImporter.Preview(file.Path);
-        if (pack == null)
+    private async void ImportPackFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new Windows.Storage.Pickers.FolderPicker
         {
-            await ShowMessage("无法导入", message, "知道了");
+            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Desktop,
+        };
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(
+            picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder != null) await ImportPackAsync(folder.Path);
+    }
+
+    /// <summary>
+    /// 「导入整合包」：先识别四种包（梦鱼部署包 / Modrinth / CurseForge / 普通实例包），
+    /// 确认后交给 Core.PackImport 落地（2026-12-13 哥哥：PCL 怎么玩就怎么玩）。
+    /// </summary>
+    private async Task ImportPackAsync(string path)
+    {
+        var probe = Core.PackImport.PackImportService.Probe(path);
+        if (!probe.CanImport)
+        {
+            await ShowMessage("无法识别", probe.Detail, "知道了");
             return;
         }
 
+        var kindName = probe.Kind switch
+        {
+            Core.PackImport.PackKind.DfsDeployment => "梦鱼托管整合包",
+            Core.PackImport.PackKind.Modrinth => "Modrinth 整合包",
+            Core.PackImport.PackKind.CurseForge => "CurseForge 整合包",
+            _ => "普通整合包",
+        };
+
         var confirm = new ContentDialog
         {
-            Title = "导入服务器整合包",
+            Title = "导入整合包",
             Content = new TextBlock
             {
                 TextWrapping = TextWrapping.Wrap,
-                Text = $"项目：{pack.Binding.ProjectId}\n"
-                     + $"版本：{pack.Manifest.DisplayVersion}（{pack.Manifest.ReleaseId}）\n"
-                     + $"更新地址：{pack.Binding.BaseUrl}\n"
-                     + $"托管文件：{pack.ManagedFiles.Count} 个 / {pack.ManagedBytes / 1048576.0:F0} MB"
-                     + $"（已跳过 {pack.DefaultOptionalSkipped} 个非默认可选内容）\n\n"
-                     + "签名校验已通过。导入会解压部署包并下载版本 JSON 与客户端 jar；"
-                     + "其余模组与配置在首次启动时由玩家端自动补齐。",
+                Text = $"识别为：{kindName}\n"
+                     + $"名称：{probe.Title}\n"
+                     + (probe.McVersion != null ? $"游戏版本：{probe.McVersion}\n" : "")
+                     + (probe.LoaderId != null ? $"加载器：{probe.LoaderId} {probe.LoaderVersion}\n" : "")
+                     + (probe.FileCount > 0
+                         ? $"文件：{probe.FileCount} 个"
+                           + (probe.TotalBytes > 0 ? $" / {probe.TotalBytes / 1048576.0:F0} MB" : "")
+                           + "\n"
+                         : "")
+                     + $"\n{probe.Detail}",
             },
             PrimaryButtonText = "导入",
             CloseButtonText = "取消",
@@ -219,36 +246,29 @@ public sealed partial class InstancesPage : Page
                 Spacing = 10,
                 Children =
                 {
-                    new ProgressBar { IsIndeterminate = true, Width = 360 },
+                    new ProgressBar { IsIndeterminate = true, Width = 380 },
                     new TextBlock { Text = "准备中", TextWrapping = TextWrapping.Wrap, Opacity = 0.7 },
                 },
             },
             XamlRoot = XamlRoot,
         };
         var progressText = (TextBlock)((StackPanel)progressDialog.Content).Children[1];
-        var progress = new Progress<string>(text => progressText.Text = text);
         _ = progressDialog.ShowAsync();
 
-        Core.ServerPack.PackImportResult result;
+        Core.PackImport.PackInstallResult result;
         try
         {
-            result = await Core.ServerPack.PackImporter.ImportAsync(
-                App.Services, file.Path, progress, CancellationToken.None);
+            result = await Core.PackImport.PackInstaller.ImportAsync(
+                App.Services, path, probe, new Progress<string>(t => progressText.Text = t),
+                CancellationToken.None);
         }
         finally
         {
             progressDialog.Hide();
         }
 
-        if (result.Ok)
-        {
-            VM.RefreshInstances();
-            await ShowMessage("导入完成", result.Message, "知道了");
-        }
-        else
-        {
-            await ShowMessage("导入失败", result.Message, "知道了");
-        }
+        VM.RefreshInstances();
+        await ShowMessage(result.Ok ? "导入完成" : "导入失败", result.Message, "知道了");
     }
 
     private void NewInstance_Click(object sender, RoutedEventArgs e)

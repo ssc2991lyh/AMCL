@@ -258,8 +258,8 @@
                 <!-- 加载中：环 + 文案（⚠️ 可见性必须绑 IsLoadingVersions；
                      以前绑 HasNoVersions，而它的定义是「没版本 且 不在加载」，加载时恰好是 false → 环永远不出现） -->
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10"
-                            Visibility="{x:Bind VM.IsLoadingVersions, Mode=OneWay}">
-                    <ProgressRing IsActive="True" Width="30" Height="30" />
+                            Visibility="{x:Bind VM.IsListLoading, Mode=OneWay}">
+                    <ProgressRing IsActive="{x:Bind VM.IsListLoading, Mode=OneWay}" Width="30" Height="30" />
                     <TextBlock Text="正在获取版本列表…" FontSize="13" Opacity="0.55"
                                TextAlignment="Center" />
                 </StackPanel>

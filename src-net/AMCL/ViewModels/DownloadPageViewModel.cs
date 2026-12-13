@@ -188,14 +188,29 @@ public partial class DownloadPageViewModel : ObservableObject
     [ObservableProperty] private LoaderVersionInfo? _selectedVersion;
 
     [ObservableProperty] private bool _isLoadingVersions;
+
+    /// <summary>原版版本清单是否还在拉取（哥哥 2026-12-13：别让玩家看到一闪而过的「没有版本」）。</summary>
+    [ObservableProperty] private bool _isLoadingVanilla;
+
     [ObservableProperty] private string _emptyHint = "";
 
     public bool HasVersions => Versions.Count > 0;
-    public bool HasNoVersions => Versions.Count == 0 && !IsLoadingVersions;
 
-    partial void OnIsLoadingVersionsChanged(bool value)
+    /// <summary>列表到底在不在加载（两个来源合一，转圈只认这个）。</summary>
+    public bool IsListLoading => IsLoadingVersions || IsLoadingVanilla;
+
+    /// <summary>只有「加载完了且确实没有」才显示空提示。</summary>
+    public bool HasNoVersions => Versions.Count == 0 && !IsListLoading;
+
+    partial void OnIsLoadingVersionsChanged(bool value) => NotifyListState();
+
+    partial void OnIsLoadingVanillaChanged(bool value) => NotifyListState();
+
+    private void NotifyListState()
     {
+        OnPropertyChanged(nameof(IsListLoading));
         OnPropertyChanged(nameof(HasNoVersions));
+        OnPropertyChanged(nameof(HasVersions));
     }
 
     partial void OnSelectedVersionChanged(LoaderVersionInfo? value)
@@ -209,6 +224,8 @@ public partial class DownloadPageViewModel : ObservableObject
 
     private async Task InitAsync()
     {
+        // 先立加载标记，再碰筛选：FilterVanilla 在清单为空时会被调用，此时不能让 UI 说「没有版本」
+        IsLoadingVanilla = true;
         SelectedVanillaFilter = VanillaFilters[0];
         try
         {
@@ -248,6 +265,12 @@ public partial class DownloadPageViewModel : ObservableObject
             StatusText = "";
             ErrorRaised?.Invoke("版本清单拉取失败: " + ex.Message);
         }
+        finally
+        {
+            IsLoadingVanilla = false;
+            // 清单到手后补一次筛选，把空提示 / 列表状态刷新到正确值
+            if (IsVanilla) FilterVanilla();
+        }
     }
 
     private void FilterVanilla()
@@ -264,9 +287,9 @@ public partial class DownloadPageViewModel : ObservableObject
         SelectedVersion = Versions.FirstOrDefault();
         // ⚠️ 只有真的筛空了才给提示。以前无条件写「这个筛选下没有版本」，
         // 而工具栏那个 TextBlock 是直接绑 EmptyHint、没有可见性条件的 → 列表有货也一直挂着这句。
-        EmptyHint = Versions.Count == 0 ? "这个筛选下没有版本" : "";
-        OnPropertyChanged(nameof(HasVersions));
-        OnPropertyChanged(nameof(HasNoVersions));
+        // 清单还没到时（IsLoadingVanilla）不写「没有版本」——否则会闪一下假提示
+        EmptyHint = Versions.Count == 0 && !IsListLoading ? "这个筛选下没有版本" : "";
+        NotifyListState();
     }
 
     private async Task LoadVersionsAsync()

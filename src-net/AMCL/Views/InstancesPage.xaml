@@ -50,9 +50,16 @@
                            Visibility="{x:Bind VM.IsBusy, Mode=OneWay}" />
             </StackPanel>
 
-            <Button Grid.Column="1" Content="导入服务器整合包" Click="ImportServerPack_Click"
+            <Button Grid.Column="1" Content="导入整合包"
                     Style="{StaticResource CardGhostButtonStyle}" VerticalAlignment="Center"
-                    ToolTipService.ToolTip="选择一个梦鱼（DreamingFish）玩家端首次部署包 zip" />
+                    ToolTipService.ToolTip="支持梦鱼部署包、Modrinth / CurseForge 整合包、以及普通 .minecraft 压缩包或文件夹">
+                <Button.Flyout>
+                    <MenuFlyout>
+                        <MenuFlyoutItem Text="从压缩包导入…" Click="ImportPackZip_Click" />
+                        <MenuFlyoutItem Text="从文件夹导入…" Click="ImportPackFolder_Click" />
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
 
             <Button Grid.Column="2" Content="Java 管理" Click="OpenJavaPage_Click"
                     Style="{StaticResource CardGhostButtonStyle}" VerticalAlignment="Center" />
