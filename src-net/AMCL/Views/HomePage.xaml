@@ -168,9 +168,11 @@
                                             <DoubleAnimation Storyboard.TargetName="ArrowHover"
                                                              Storyboard.TargetProperty="Opacity"
                                                              To="1" Duration="0"/>
-                                            <DoubleAnimation Storyboard.TargetName="ArrowInset"
+                                            <!-- 2026-12-13：原来这里动画 ArrowInset，但那层已经删了，
+                                                 storyboard 找不到目标会直接抛 COMException 把程序干崩 -->
+                                            <DoubleAnimation Storyboard.TargetName="ArrowContent"
                                                              Storyboard.TargetProperty="Opacity"
-                                                             To="1.7" Duration="0"/>
+                                                             To="0.6" Duration="0"/>
                                         </Storyboard>
                                     </VisualState>
                                     <VisualState x:Name="Disabled">
