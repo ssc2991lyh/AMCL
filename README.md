@@ -1,8 +1,6 @@
 # AMCL · All Minecraft Launcher
 
-> 为 Windows 打造的轻量 Minecraft 启动器：**单文件绿色 exe、零安装、离网可用**，对老机器友好。
-
-当前主线是 **.NET 10 + WinUI 3**（Windows App SDK 2.x），编译产物就是一个 `AMCL.exe`：不用装运行时、不用 MSIX 打包，双击即用。
+> 为 Windows 打造的轻量 Minecraft 启动器:当前主线是 **.NET 10 + WinUI 3**（Windows App SDK 2.x），双击即用。
 
 <img src="verify_home.png" width="720" alt="主页" />
 
@@ -12,7 +10,7 @@
 
 - 离线登录：按昵称生成稳定 UUID，换机器也不会丢存档归属
 - 外置登录（Yggdrasil / LittleSkin 等）：自动注入 `authlib-injector`，游戏内皮肤与完整会话都正常
-- 微软正版：设备码流程已搭好骨架，Azure 应用注册完成后接入（见「已知限制」）
+- 微软正版：使用社区公共ID获取你的Java Xbox玩家档案
 
 **实例**
 
@@ -92,7 +90,6 @@ pom.xml               上述 Java 原型的 Maven 配置
 
 ## 已知限制
 
-- 微软正版登录尚未接入（需要 Azure 应用注册），目前用离线或外置登录
 - 仅支持 Windows
 - NativeAOT 未开启（需要 MSVC 链接器），当前为 JIT + 单文件压缩，体积约 96 MB
 
