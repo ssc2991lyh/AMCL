@@ -211,6 +211,59 @@ public sealed class PackPreferences
     }
 }
 
+/// <summary>玩家的可选组开关（local-option-preferences.json）。没点过的组跟随服主默认。</summary>
+public sealed class PackOptionPreferences
+{
+    public long Revision { get; private set; }
+    public Dictionary<string, bool> Choices { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public static PackOptionPreferences Parse(string? json)
+    {
+        var prefs = new PackOptionPreferences();
+        if (string.IsNullOrWhiteSpace(json) || JsonNode.Parse(json) is not JsonObject o) return prefs;
+        prefs.Revision = o.Long("revision");
+        if (o.At("choices") is JsonObject choices)
+        {
+            foreach (var (key, value) in choices)
+            {
+                if (value is JsonValue v && v.TryGetValue(out bool b)) prefs.Choices[key] = b;
+            }
+        }
+        return prefs;
+    }
+
+    public string ToJson()
+    {
+        var choices = new JsonObject();
+        foreach (var (key, value) in Choices.OrderBy(x => x.Key, StringComparer.Ordinal))
+            choices[key] = value;
+        return new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["revision"] = Revision,
+            ["choices"] = choices,
+        }.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>写回时 revision +1（以后要判「更新途中别改」用得上）。</summary>
+    public string NextRevisionJson()
+    {
+        var choices = new JsonObject();
+        foreach (var (key, value) in Choices.OrderBy(x => x.Key, StringComparer.Ordinal))
+            choices[key] = value;
+        return new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["revision"] = Revision + 1,
+            ["choices"] = choices,
+        }.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>某个组现在算开还是关：玩家点过以玩家为准，否则服主默认。</summary>
+    public bool IsEnabled(PackOptionalGroup group)
+        => Choices.TryGetValue(group.Id, out var choice) ? choice : group.DefaultInstall;
+}
+
 /// <summary>实例里梦鱼相关的本地状态：路径约定 + 读写。</summary>
 public sealed class PackLocalState
 {
@@ -234,6 +287,7 @@ public sealed class PackLocalState
     public string ReleaseManifestFile => Path.Combine(StateDir, "release-manifest.json");
     public string ReleaseSignatureFile => Path.Combine(StateDir, "release-manifest.sig");
     public string FilePreferencesFile => Path.Combine(StateDir, "local-file-preferences.json");
+    public string OptionPreferencesFile => Path.Combine(StateDir, "local-option-preferences.json");
     public string GameLockFile => Path.Combine(InstanceRoot, ".dreamingfish-bootstrap", "game.lock");
 
     public static PackLocalState For(string instanceRoot, string playerHomeName = "DreamingFishUpdater")
@@ -261,6 +315,20 @@ public sealed class PackLocalState
         => File.Exists(MaintenanceStateFile)
             ? PackMaintenanceState.Parse(File.ReadAllText(MaintenanceStateFile, Encoding.UTF8))
             : new PackMaintenanceState();
+
+    public PackOptionPreferences LoadOptionPreferences()
+        => PackOptionPreferences.Parse(File.Exists(OptionPreferencesFile)
+            ? File.ReadAllText(OptionPreferencesFile, Encoding.UTF8)
+            : null);
+
+    /// <summary>记下某个组的开关（enabled=null 表示恢复跟随服主默认）。</summary>
+    public void SaveOptionChoice(string groupId, bool? enabled)
+    {
+        var prefs = LoadOptionPreferences();
+        if (enabled is { } value) prefs.Choices[groupId] = value;
+        else prefs.Choices.Remove(groupId);
+        AtomicWrite(OptionPreferencesFile, prefs.NextRevisionJson());
+    }
 
     public PackPreferences LoadPreferences()
         => PackPreferences.Parse(File.Exists(FilePreferencesFile)

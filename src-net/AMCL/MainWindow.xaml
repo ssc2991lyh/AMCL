@@ -125,6 +125,12 @@
                     <TextBlock Text="{x:Bind local:App.LaunchVM.Detail, Mode=OneWay}"
                                FontSize="12" Opacity="0.6"
                                TextTrimming="CharacterEllipsis" />
+
+                    <!-- 玩家等不及了可以取消启动（2026-12-14 哥哥要求） -->
+                    <Button Content="取消启动" HorizontalAlignment="Right"
+                            Command="{x:Bind local:App.LaunchVM.CancelLaunchCommand}"
+                            IsEnabled="{x:Bind local:App.LaunchVM.CanCancel, Mode=OneWay}"
+                            Padding="14,5" FontSize="12" />
                 </StackPanel>
             </Border>
         </Grid>

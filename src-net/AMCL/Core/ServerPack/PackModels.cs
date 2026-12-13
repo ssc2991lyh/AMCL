@@ -59,6 +59,10 @@ public sealed record PackWithdrawalItem(
 public sealed record PackWithdrawal(
     string Id, string Reason, bool Removal, IReadOnlyList<PackWithdrawalItem> Items);
 
+/// <summary>可选内容组（光影 / 材质包之类），玩家可以自己开关。</summary>
+public sealed record PackOptionalGroup(
+    string Id, string Title, string Description, bool DefaultInstall);
+
 /// <summary>发布清单（ReleaseManifest）里客户端真正要用的字段。</summary>
 public sealed record PackManifest(
     int SchemaVersion,
@@ -71,7 +75,7 @@ public sealed record PackManifest(
     string? ProductName,
     IReadOnlyList<string> RequiredCapabilities,
     IReadOnlyList<PackFile> Files,
-    IReadOnlyDictionary<string, bool> OptionalGroups,
+    IReadOnlyList<PackOptionalGroup> OptionalGroups,
     int Withdrawals,
     IReadOnlyList<PackWithdrawal> WithdrawalList,
     int Corrections,
@@ -95,11 +99,13 @@ public sealed record PackManifest(
                     n.Str("preset"), n.Str("optionalGroup")));
             }
 
-            var groups = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            var groups = new List<PackOptionalGroup>();
             foreach (var g in o.Arr("optionalGroups"))
             {
-                var id = g.Str("id");
-                if (!string.IsNullOrEmpty(id)) groups[id] = g.Bool("defaultInstall");
+                var gid = g.Str("id");
+                if (string.IsNullOrEmpty(gid)) continue;
+                groups.Add(new PackOptionalGroup(gid, g.Str("title") ?? gid,
+                    g.Str("description") ?? "", g.Bool("defaultInstall")));
             }
 
             var capabilities = o.Arr("requiredCapabilities")
@@ -150,8 +156,15 @@ public sealed record PackManifest(
         }
     }
 
-    /// <summary>本次导入要不要下这个文件：非默认可选组的先跳过（之后玩家端按需拉）。</summary>
+    /// <summary>这个文件属于哪个可选组（没有返回 null）。</summary>
+    public PackOptionalGroup? GroupOf(string? optionalGroupId)
+        => optionalGroupId == null
+            ? null
+            : OptionalGroups.FirstOrDefault(g => string.Equals(g.Id, optionalGroupId,
+                StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>本次导入要不要下这个文件：非默认可选组的先跳过（之后玩家按需开）。</summary>
     public bool ShouldInstall(PackFile file)
         => file.OptionalGroup is null
-           || (OptionalGroups.TryGetValue(file.OptionalGroup, out var byDefault) && byDefault);
+           || (GroupOf(file.OptionalGroup)?.DefaultInstall ?? false);
 }

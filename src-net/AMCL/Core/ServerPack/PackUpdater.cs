@@ -52,7 +52,8 @@ public static class PackUpdater
             var installed = local.LoadInstallState();
             var maintenance = local.LoadMaintenanceState();
             var preferences = local.LoadPreferences();
-            var plan = PackPlanner.Create(manifest, local, installed, maintenance, preferences);
+            var plan = PackPlanner.Create(manifest, local, installed, maintenance, preferences,
+                local.LoadOptionPreferences());
 
             if (plan.Unsupported != null)
                 return new PackUpdateResult(false, plan.Unsupported, plan, manifest);
@@ -127,7 +128,7 @@ public static class PackUpdater
             return new PackUpdateResult(false, "检查失败：" + latest.Message);
 
         var plan = PackPlanner.Create(latest.Manifest, local, local.LoadInstallState(),
-            local.LoadMaintenanceState(), local.LoadPreferences());
+            local.LoadMaintenanceState(), local.LoadPreferences(), local.LoadOptionPreferences());
         if (plan.Unsupported != null) return new PackUpdateResult(false, plan.Unsupported, plan, latest.Manifest);
 
         return new PackUpdateResult(true, PackPlanner.Describe(plan), plan, latest.Manifest);

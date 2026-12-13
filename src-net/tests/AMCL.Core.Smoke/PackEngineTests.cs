@@ -28,6 +28,7 @@ public static class PackEngineTests
         _check = check;
         TestPlanner(check);
         TestWithdrawal(check);
+        TestOptionalGroups(check);
         TestRecovery(check);
         await TestEndToEndAsync(check);
     }
@@ -71,7 +72,7 @@ public static class PackEngineTests
                     new("initial-done.jar", ShaOf("NEW"), 3, "INITIAL", null),
                     new("defaultconfig-changed.jar", ShaOf("NEW"), 3, "DEFAULT_CONFIG", null),
                 },
-                new Dictionary<string, bool>(), 0, new List<PackWithdrawal>(), 0, 0, false, false);
+                new List<PackOptionalGroup>(), 0, new List<PackWithdrawal>(), 0, 0, false, false);
 
             var installed = new PackInstallState { ProjectId = "test", ReleaseId = "r1", Sequence = 1 };
             installed.Files["removed.jar"] = new PackInstallState.PackFileState(
@@ -138,7 +139,7 @@ public static class PackEngineTests
                     // 清单里还有 Bad.jar，但内容是新版 → 应当替换
                     new("mods/Bad.jar", ShaOf("BAD-MOD-V2"), 10, "SYNC", null),
                 },
-                new Dictionary<string, bool>(),
+                new List<PackOptionalGroup>(),
                 2,
                 new List<PackWithdrawal>
                 {
@@ -161,6 +162,61 @@ public static class PackEngineTests
                 plan.Operations.Any(o => o.Path == "mods/Renamed.jar"
                     && o.Kind == PackOpKind.Remove), null);
             C("撤回不再被当成不支持能力", plan.Unsupported == null, plan.Unsupported);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    // ---------------- 1.6 可选组开关 ----------------
+
+    private static void TestOptionalGroups(Action<string, bool, string?> check)
+    {
+        Console.WriteLine("== 31c. 可选内容开关 ==");
+        var root = TempDir("groups");
+        try
+        {
+            var local = PackLocalState.For(root, "DreamingFishUpdater");
+            local.EnsureDirectories();
+            Write(root, "shaderpacks/high.zip", "HIGH-SHADER");
+            Write(root, "shaderpacks/low.zip", "LOW-SHADER");
+
+            var groups = new List<PackOptionalGroup>
+            {
+                new("high", "高阶光影", "", false),
+                new("low", "基础光影", "", true),
+            };
+            var manifest = new PackManifest(1, "t", "r1", 1, "1.0", "0.2.0", "", "包",
+                Array.Empty<string>(),
+                new List<PackFile>
+                {
+                    new("shaderpacks/high.zip", ShaOf("HIGH-SHADER"), 10, "SYNC", "high"),
+                    new("shaderpacks/low.zip", ShaOf("LOW-SHADER"), 9, "SYNC", "low"),
+                },
+                groups, 0, new List<PackWithdrawal>(), 0, 0, false, false);
+
+            var plan = PackPlanner.Create(manifest, local, null, new PackMaintenanceState(),
+                PackPreferences.Parse(null), local.LoadOptionPreferences());
+            PackOp Op(string path) => plan.Operations.First(o => o.Path == path);
+            C("默认关闭的组：本地已有副本 → 移走", Op("shaderpacks/high.zip").Kind == PackOpKind.Remove);
+            C("默认开启的组：内容一致 → 保留", Op("shaderpacks/low.zip").Kind == PackOpKind.Keep);
+
+            local.SaveOptionChoice("high", true);
+            var plan2 = PackPlanner.Create(manifest, local, null, new PackMaintenanceState(),
+                PackPreferences.Parse(null), local.LoadOptionPreferences());
+            C("玩家打开后：不再被移除",
+                plan2.Operations.First(o => o.Path == "shaderpacks/high.zip").Kind != PackOpKind.Remove);
+
+            local.SaveOptionChoice("low", false);
+            var plan3 = PackPlanner.Create(manifest, local, null, new PackMaintenanceState(),
+                PackPreferences.Parse(null), local.LoadOptionPreferences());
+            C("玩家关闭后：我们装的副本 → 移走",
+                plan3.Operations.First(o => o.Path == "shaderpacks/low.zip").Kind == PackOpKind.Remove);
+
+            var raw = File.ReadAllText(local.OptionPreferencesFile);
+            C("偏好文件是 {schemaVersion, revision, choices}",
+                raw.Contains("schemaVersion") && raw.Contains("revision") && raw.Contains("choices"));
         }
         finally
         {

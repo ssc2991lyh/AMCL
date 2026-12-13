@@ -227,6 +227,28 @@
                                             Padding="12,4" FontSize="12"
                                             IsEnabled="{x:Bind VM.HasServerPack, Mode=OneWay}" />
                                 </StackPanel>
+                                <!-- 可选内容：光影 / 材质包这类，玩家自己开关（服主定默认，没点过就跟随默认） -->
+                                <StackPanel Spacing="4" Visibility="{x:Bind VM.HasServerPackGroups, Mode=OneWay}">
+                                    <TextBlock Text="可选内容" FontSize="12" Opacity="0.85" />
+                                    <ItemsControl ItemsSource="{x:Bind VM.ServerPackGroups, Mode=OneWay}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ServerPackGroupItem">
+                                                <Grid ColumnSpacing="10" Margin="0,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                                                        <TextBlock Text="{x:Bind Title}" FontSize="12" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{x:Bind Hint}" FontSize="10" Opacity="0.45" />
+                                                    </StackPanel>
+                                                    <ToggleSwitch Grid.Column="1" MinWidth="0" Margin="0,-4"
+                                                                  IsOn="{x:Bind IsEnabled, Mode=TwoWay}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                                 <TextBlock Text="绑定文件是服主在管理端导出的 project-binding.json，或他发的部署包 zip。"
                                            FontSize="11" Opacity="0.5" TextWrapping="Wrap" />
                             </StackPanel>

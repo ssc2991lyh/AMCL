@@ -809,6 +809,50 @@ public partial class InstanceDetailViewModel : ObservableObject
         ServerPackStatus = binding == null
             ? "接入后，启动时会自动校验并补齐服务器发布的内容。"
             : "已接入（点「检查更新」向服务器确认最新版本与签名）。";
+        if (binding != null) _ = LoadServerPackGroupsAsync();
+        else
+        {
+            ServerPackGroups.Clear();
+            OnPropertyChanged(nameof(HasServerPackGroups));
+        }
+    }
+
+    /// <summary>可选内容（光影 / 材质包…）的开关项。</summary>
+    public ObservableCollection<ServerPackGroupItem> ServerPackGroups { get; } = new();
+
+    public bool HasServerPackGroups => ServerPackGroups.Count > 0;
+
+    /// <summary>拉一次清单，把可选组列出来（带玩家当前开关状态）。</summary>
+    private async Task LoadServerPackGroupsAsync()
+    {
+        ServerPackGroups.Clear();
+        OnPropertyChanged(nameof(HasServerPackGroups));
+        if (string.IsNullOrWhiteSpace(Instance.GameDir)) return;
+
+        var binding = Core.ServerPack.PackBindService.LoadInstanceBinding(Instance.GameDir);
+        if (binding == null) return;
+
+        var latest = await Core.ServerPack.PackManifestClient
+            .FetchLatestAsync(binding, CancellationToken.None);
+        if (!latest.Ok || latest.Manifest == null) return;
+
+        var local = Core.ServerPack.PackLocalState.For(Instance.GameDir!, binding.PlayerHome);
+        var optionPrefs = local.LoadOptionPreferences();
+        foreach (var group in latest.Manifest.OptionalGroups)
+        {
+            var current = group;
+            ServerPackGroups.Add(new ServerPackGroupItem(group, optionPrefs.IsEnabled(group), async enabled =>
+            {
+                // 与服主默认一致就删掉这条（回到"跟随默认"），否则记玩家选择
+                local.SaveOptionChoice(current.Id,
+                    enabled == current.DefaultInstall ? null : enabled);
+                ServerPackStatus = enabled
+                    ? $"已开启「{current.Title}」，下次更新会装上。"
+                    : $"已关闭「{current.Title}」，下次更新会移除（自己改过的会保留）。";
+                await CheckServerPackAsync();
+            }));
+        }
+        OnPropertyChanged(nameof(HasServerPackGroups));
     }
 
     /// <summary>选完绑定文件后调用：验签通过才写进实例。</summary>

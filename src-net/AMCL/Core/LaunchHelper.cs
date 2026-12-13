@@ -11,7 +11,7 @@ public static class LaunchHelper
     /// （2026-11-16 排查「启动失败」就被卡住）。现在进出、每阶段、异常全部落盘。</para>
     /// </summary>
     public static async Task<LaunchResult> LaunchAsync(CoreServices services, GameInstance instance,
-        IProgress<LaunchProgressInfo>? progress = null)
+        IProgress<LaunchProgressInfo>? progress = null, CancellationToken ct = default)
     {
         Helpers.DebugLog.Write(
             $"Launch: 开始 name={instance.Name} version={instance.VersionId} " +
@@ -31,6 +31,8 @@ public static class LaunchHelper
             // 2. 正版令牌：只有微软账号走这条；外置登录的令牌在登录时已经换好，离线不需要
             if (account?.LoginType == LoginType.Microsoft)
                 progress?.Report(new(LaunchStage.Token, "获取正版令牌", null));
+
+            ct.ThrowIfCancellationRequested();
 
             // 3. 补全文件（本地优先，缺失才联网）
             progress?.Report(new(LaunchStage.Files, "检查版本文件", null));
@@ -68,7 +70,7 @@ public static class LaunchHelper
                         p2.Total > 0 ? (double)p2.Done / p2.Total : 0)));
                 progress?.Report(new(LaunchStage.Files, "正在校验服务器整合包…", 0));
                 var update = await ServerPack.PackUpdater
-                    .UpdateAsync(instance.GameDir ?? services.BaseDir, packProgress)
+                    .UpdateAsync(instance.GameDir ?? services.BaseDir, packProgress, ct)
                     .ConfigureAwait(false);
                 Helpers.DebugLog.Write($"Launch: 整合包更新 → {update.Ok} {update.Message}");
                 if (!update.Ok)
@@ -78,6 +80,8 @@ public static class LaunchHelper
                     throw new InvalidOperationException("服务器整合包更新失败：" + update.Message);
                 }
             }
+
+            ct.ThrowIfCancellationRequested();
 
             // 4. 拉起进程
             progress?.Report(new(LaunchStage.Spawn, "组装启动参数", null));
@@ -93,6 +97,20 @@ public static class LaunchHelper
                 .ConfigureAwait(false);
             Helpers.DebugLog.Write(
                 $"Launch: 进程已拉起 pid={result.Process!.Id} gameDir={result.GameDir} log={result.LogFile}");
+
+            // 4.5 已经拉起进程但玩家点了取消 → 把这次启动的游戏进程结束掉
+            if (ct.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!result.Process!.HasExited) result.Process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex)
+                {
+                    Helpers.DebugLog.Write(ex, "Launch: 取消时结束进程失败");
+                }
+                ct.ThrowIfCancellationRequested();
+            }
 
             // 5. 等游戏窗口真出现（PCL 同款判定）：进程提前退出 → 抛 GameExitedException，
             //    由页面弹「游戏启动后退出」并把 run.log 末尾贴出来；这期间遮罩停在最后一步。

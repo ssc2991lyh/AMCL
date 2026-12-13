@@ -42,7 +42,8 @@ public static class PackPlanner
         PackLocalState local,
         PackInstallState? installed,
         PackMaintenanceState maintenance,
-        PackPreferences preferences)
+        PackPreferences preferences,
+        PackOptionPreferences? optionPreferences = null)
     {
         // 我们还不支持 withdrawals / corrections / 配置合并 / 外层目录：清单里出现就必须拒绝，
         // 否则会按错语义处理玩家文件（诚实比"能跑"重要）。
@@ -70,6 +71,17 @@ public static class PackPlanner
             var sameAsPublished = exists && !withdrawn.ContainsKey(path)
                 && PackObjectClient.Sha256Of(localFile)
                     .Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
+
+            // 可选组关掉 → 这个文件不该存在；我们装过的（内容一致）就移走，玩家改过的留着
+            var group = manifest.GroupOf(file.OptionalGroup);
+            if (group != null && optionPreferences != null && !optionPreferences.IsEnabled(group))
+            {
+                if (exists && sameAsPublished)
+                    operations.Add(new PackOp(PackOpKind.Remove, path, null, "可选内容已关闭"));
+                else
+                    operations.Add(new PackOp(PackOpKind.Keep, path, file, "可选内容已关闭"));
+                continue;
+            }
 
             if (sameAsPublished)
             {

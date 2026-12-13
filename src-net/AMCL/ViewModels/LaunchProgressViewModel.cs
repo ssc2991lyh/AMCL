@@ -79,29 +79,66 @@ public partial class LaunchProgressViewModel : ObservableObject
 
     private LaunchStageItem? _current;
 
+    /// <summary>正在进行的这次启动的取消源（哥哥 2026-12-14：遮罩上要能点取消）。</summary>
+    private CancellationTokenSource? _cts;
+
+    /// <summary>还能不能取消（启动完成后按钮禁用）。</summary>
+    [ObservableProperty] private bool _canCancel;
+
     /// <summary>带进度遮罩的启动入口。异常照常抛给调用方，由页面弹错误提示。</summary>
     public async Task<LaunchResult> RunAsync(CoreServices services, GameInstance instance)
     {
         Begin(instance);
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        CanCancel = true;
         try
         {
             var result = await LaunchHelper.LaunchAsync(
-                services, instance, new Progress<LaunchProgressInfo>(Apply));
+                services, instance, new Progress<LaunchProgressInfo>(Apply), _cts.Token);
 
             foreach (var item in Stages) item.State = StageState.Done;
             // 能走到这儿说明「窗口已经出现了」（Core 那边等到窗口才返回），不是「进程起来了」
             Detail = "游戏窗口已出现";
             Percent = 1;
             IsIndeterminate = false;
+            CanCancel = false;
             _ = HideAfterAsync(900);
             return result;
+        }
+        catch (OperationCanceledException)
+        {
+            // 玩家点了取消：不当错误弹窗，只提示一下
+            if (_current != null) _current.State = StageState.Failed;
+            Detail = "已取消启动";
+            IsIndeterminate = false;
+            CanCancel = false;
+            _ = HideAfterAsync(1200);
+            throw;
         }
         catch
         {
             if (_current != null) _current.State = StageState.Failed;
             IsIndeterminate = false;
+            CanCancel = false;
             _ = HideAfterAsync(1500);
             throw;
+        }
+    }
+
+    /// <summary>遮罩上的「取消」：中断正在进行的启动（更新中会停在安全点，游戏已起则结束进程）。</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void CancelLaunch()
+    {
+        Detail = "正在取消…";
+        CanCancel = false;
+        try
+        {
+            _cts?.Cancel();
+        }
+        catch (Exception ex)
+        {
+            Helpers.DebugLog.Write(ex, "LaunchProgress.CancelLaunch");
         }
     }
 
