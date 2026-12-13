@@ -64,10 +64,6 @@ public sealed partial class InstancesPage : Page
         }
     }
 
-    /// <summary>在资源管理器里打开当前实例文件夹。</summary>
-    private void OpenGameRoot_Click(object sender, RoutedEventArgs e)
-        => Helpers.GameFolderActions.OpenInExplorer(App.Services.BaseDir);
-
     /// <summary>「>」角标：进实例文件夹管理页。</summary>
     private void ManageGameFolders_Click(object sender, RoutedEventArgs e)
         => App.MainWindow?.RootFrame.Navigate(typeof(GameFoldersPage));

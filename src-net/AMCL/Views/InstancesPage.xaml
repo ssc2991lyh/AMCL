@@ -74,7 +74,6 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <FontIcon Grid.Column="0" Glyph="&#xE8B7;" FontSize="15" Opacity="0.55"
@@ -116,12 +115,8 @@
                                TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <Button Grid.Column="2" Content="打开" Click="OpenGameRoot_Click"
-                        Style="{StaticResource CardGhostButtonStyle}"
-                        VerticalAlignment="Center"
-                        ToolTipService.ToolTip="在资源管理器里打开当前文件夹" />
-
-                <Button Grid.Column="3" Click="ManageGameFolders_Click" Padding="9,6"
+                <!-- 「打开」按钮 2026-12-13 哥哥标注去掉：开目录在实例详情页和文件夹管理页都有，这里不用重复 -->
+                <Button Grid.Column="2" Click="ManageGameFolders_Click" Padding="9,6"
                         VerticalAlignment="Center"
                         Style="{StaticResource CardGhostButtonStyle}"
                         ToolTipService.ToolTip="进入实例文件夹管理页（添加 / 切换 / 移除）">
