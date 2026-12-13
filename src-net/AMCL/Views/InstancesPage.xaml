@@ -84,44 +84,30 @@
                     <ComboBox x:Name="RootCombo" HorizontalAlignment="Stretch" MinWidth="300"
                               SelectionChanged="RootCombo_SelectionChanged"
                               ToolTipService.ToolTip="下拉切换文件夹；选「添加文件夹…」可以把别的目录加进列表">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:GameFolderOption">
-                                <Grid ColumnSpacing="8" MinHeight="26">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Grid.Column="0" Glyph="{x:Bind Glyph}" FontSize="13"
-                                              Opacity="0.6" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="12.5"
-                                               VerticalAlignment="Center" />
-                                    <Border Grid.Column="2" VerticalAlignment="Center"
-                                            Background="{ThemeResource AccentFillColorSecondaryBrush}"
-                                            CornerRadius="4" Padding="5,0"
-                                            Visibility="{x:Bind IsBadgeVisible}">
-                                        <TextBlock Text="使用中" FontSize="10" Foreground="White" />
-                                    </Border>
-                                    <TextBlock Grid.Column="3" Text="{x:Bind Detail}" FontSize="11.5"
-                                               Opacity="0.5" TextTrimming="CharacterEllipsis"
-                                               VerticalAlignment="Center" />
-                                </Grid>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GameFolderOption">
+                            <!-- 2026-12-13 哥哥标注：项里不要再放图标（条左边已有一个），「使用中」角标也去掉
+                                 ——已经选中显示在这个框里了，不用反复说明状态 -->
+                            <Grid ColumnSpacing="8" MinHeight="26">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{x:Bind Name}" FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Detail}" FontSize="11.5"
+                                           Opacity="0.5" TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </Grid>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <TextBlock x:Name="SwitchedHint" FontSize="11" Visibility="Collapsed"
-                               Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                               TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <!-- 「打开」按钮 2026-12-13 哥哥标注去掉：开目录在实例详情页和文件夹管理页都有，这里不用重复 -->
-                <Button Grid.Column="2" Click="ManageGameFolders_Click" Padding="9,6"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource CardGhostButtonStyle}"
-                        ToolTipService.ToolTip="进入实例文件夹管理页（添加 / 切换 / 移除）">
-                    <FontIcon Glyph="&#xE76C;" FontSize="13" />
-                </Button>
+                <!-- 「打开」按钮 2026-12-13 哥哥标注去掉；「>」也不要按钮外壳，直接一个裸箭头 -->
+                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="14" Opacity="0.75"
+                          VerticalAlignment="Center" Tapped="ManageGameFolders_Tapped"
+                          ToolTipService.ToolTip="进入实例文件夹管理页（添加 / 切换 / 移除）" />
             </Grid>
         </Border>
 

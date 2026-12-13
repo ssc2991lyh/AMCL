@@ -4,6 +4,7 @@ using AMCL.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 
 namespace AMCL.Views;
 
@@ -64,8 +65,8 @@ public sealed partial class InstancesPage : Page
         }
     }
 
-    /// <summary>「>」角标：进实例文件夹管理页。</summary>
-    private void ManageGameFolders_Click(object sender, RoutedEventArgs e)
+    /// <summary>「>」角标：进实例文件夹管理页（2026-12-13 哥哥标注不要按钮外壳，改成裸箭头 + Tapped）。</summary>
+    private void ManageGameFolders_Tapped(object sender, TappedRoutedEventArgs e)
         => App.MainWindow?.RootFrame.Navigate(typeof(GameFoldersPage));
 
     /// <summary>
@@ -79,7 +80,7 @@ public sealed partial class InstancesPage : Page
         _syncingRootCombo = true;
         try
         {
-            // 已选中 = 记档里的那个（切完立刻变），使用中 = 本进程真正在用的（重启才变）
+            // 热切换后记档与本进程在用的永远是同一个（无需重启），所以「使用中」=「已选中」
             var active = Core.GameRoot.Resolve();
             var running = App.Services.BaseDir;
             var options = new System.Collections.Generic.List<GameFolderOption>();
@@ -89,12 +90,6 @@ public sealed partial class InstancesPage : Page
 
             RootCombo.ItemsSource = options;
             RootCombo.SelectedItem = options.FirstOrDefault(o => o.IsActive) ?? options[0];
-
-            // 切过还没重启：在标题旁点一句，避免用户以为切换失效
-            SwitchedHint.Visibility = Core.GameRoot.Same(active, running)
-                ? Visibility.Collapsed
-                : Visibility.Visible;
-            SwitchedHint.Text = $"已切到「{active}」，重启后生效";
         }
         catch (Exception ex)
         {
@@ -130,7 +125,7 @@ public sealed partial class InstancesPage : Page
             {
                 await ShowMessage("已加入列表",
                     $"「{picked}」已经加进实例文件夹列表。\n\n" +
-                    "在下拉框里选中它就能切过去（切换需要重启 AMCL 才生效）。\n" +
+                    "在下拉框里选中它就能切过去（立即生效，不用重启）。\n" +
                     "点右边的「>」可以进管理页查看、打开或移除。",
                     "知道了");
             }
@@ -138,7 +133,11 @@ public sealed partial class InstancesPage : Page
         }
 
         if (opt.IsActive) return;
-        await Helpers.GameFolderActions.SwitchAsync(XamlRoot, opt.Path);
+
+        // 热切换（哥哥 2026-12-13：切换文件夹是简单操作，不该重启）
+        var changed = await Helpers.GameFolderActions.SwitchAsync(XamlRoot, opt.Path);
+        ReloadRootCombo();
+        if (changed) VM.RefreshInstances();
     }
 
     /// <summary>

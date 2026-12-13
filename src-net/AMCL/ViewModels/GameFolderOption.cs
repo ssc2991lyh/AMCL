@@ -7,9 +7,8 @@ namespace AMCL.ViewModels;
 /// <para>三个特殊行：默认目录（<see cref="IsDefault"/>）、已选中（<see cref="IsActive"/>）、
 /// 下拉框末尾的「＋ 添加文件夹…」（<see cref="IsAdd"/>）。用同一个模型是为了让 ComboBox
 /// 只认一种类型——混着传字符串和对象，<c>SelectedItem</c> 的比较会翻车。</para>
-/// <para>⚠️ <see cref="IsActive"/>（已选中 / 重启后生效）和 <see cref="IsRunning"/>
-/// （本进程真正在用的）**不是一回事**：切换根目录要重启才生效，所以刚切完的一瞬间
-/// 两者会指向不同目录，UI 必须分别标出来，不然用户会以为没切成功。</para>
+/// <para>2026-12-13 起切换是热生效的：<see cref="IsActive"/> 与 <see cref="IsRunning"/>
+/// 恒等（记档和本进程在用的目录同步变化），「重启后生效」标签不会再出现。</para>
 /// </summary>
 public sealed class GameFolderOption
 {
@@ -41,7 +40,7 @@ public sealed class GameFolderOption
     public string BadgeText =>
         IsAdd ? ""
         : IsRunning ? "使用中"
-        : IsActive ? "重启后生效"
+        : IsActive ? "已选中"
         : IsMissing ? "找不到"
         : "";
 

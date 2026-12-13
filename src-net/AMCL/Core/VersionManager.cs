@@ -14,9 +14,12 @@ public class VersionManager
 
     private const string ManifestMojang = "https://launchermeta.mojang.com/mc/game/version_manifest.json";
 
-    private readonly string _baseDir;
+    private string _baseDir;
 
     public VersionManager(string baseDir) => _baseDir = baseDir;
+
+    /// <summary>运行期换根（实例文件夹热切换）。同一实例，外部引用不丢。</summary>
+    public void SetRoot(string baseDir) => _baseDir = baseDir;
 
     /// <summary>拉取版本清单，返回 manifest 中的版本列表。</summary>
     public List<VersionEntry> FetchVersionManifest()

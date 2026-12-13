@@ -17,7 +17,7 @@ public class DownloadManager
     /// <summary>错误回调（不终止下载，仅提示）。</summary>
     public event Action<string>? Error;
 
-    private readonly string _baseDir;
+    private string _baseDir;
     private readonly int _threads;
 
     public DownloadManager(string baseDir, int threads = 8)
@@ -25,6 +25,10 @@ public class DownloadManager
         _baseDir = baseDir;
         _threads = Math.Max(1, threads);
     }
+
+
+    /// <summary>运行期换根（实例文件夹热切换）。保持实例不变，Progress 事件订阅不丢。</summary>
+    public void SetRoot(string baseDir) => _baseDir = baseDir;
 
     /// <summary>下载整个版本：client.jar + libraries（含 natives）+ assets 对象。</summary>
     public async Task DownloadVersionAsync(string id, JsonObject detail)

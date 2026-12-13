@@ -98,7 +98,7 @@ public class GameLauncher
     /// <summary>QuickPlay 参数分界：发布时间晚于该日期的版本才认 --quickPlayMultiplayer（PCL 同款）。</summary>
     private static readonly DateTime QuickPlayCutoff = new(2023, 4, 4, 0, 0, 0, DateTimeKind.Utc);
 
-    private readonly string _baseDir;
+    private string _baseDir;
     private readonly AuthManager _auth;
 
     /// <summary>设置页手动指定的 java.exe（空 = 自动检测），支持热更新。</summary>
@@ -119,6 +119,10 @@ public class GameLauncher
         _auth = auth;
         ManualJavaPath = manualJavaPath ?? "";
     }
+
+
+    /// <summary>运行期换根（实例文件夹热切换）。</summary>
+    public void SetRoot(string baseDir) => _baseDir = baseDir;
 
     /// <summary>启动游戏。要求版本已下载（client.jar 与 libraries 存在）。</summary>
     /// <param name="javaPathOverride">实例级指定的 java.exe（覆盖设置页的手动路径）。</param>

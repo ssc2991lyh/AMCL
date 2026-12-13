@@ -11,8 +11,8 @@ namespace AMCL.Views;
 /// 实例文件夹管理页（二级页，导航栏里没有对应项，从实例管理页的「&gt;」进来）。
 /// <para>做这页的原因：单根时代只有「选择文件夹…」一个按钮，换过的地方想换回来得重新翻盘。
 /// 现在是一个可累积的清单：加、切、打开、移除，一眼看清「现在用哪个 / 下次启动用哪个」。</para>
-/// <para>⚠️ 切换根目录必须重启才生效——<c>CoreServices</c> 的组件在构造时就把 BaseDir
-/// 吃死了，运行期换会一半新一半旧。所以这里只记档 + 明示「重启后生效」，不假装已经切好。</para>
+/// <para>切换是<b>热生效</b>的（2026-12-13 改）：CoreServices.SwitchGameRoot 拨根指针，
+/// 切完 Reload() 重铺本页即可，不用重启。</para>
 /// </summary>
 public sealed partial class GameFoldersPage : Page
 {
@@ -70,7 +70,7 @@ public sealed partial class GameFoldersPage : Page
         {
             Reload();
             await ShowMessage("已加入列表",
-                $"「{picked}」已经加进实例文件夹列表。\n\n点它那一行的「切换到此」就能切过去（需要重启生效）。",
+                $"「{picked}」已经加进实例文件夹列表。\n\n点它那一行的「切换到此」就能切过去（立即生效，不用重启）。",
                 "知道了");
         }
         else

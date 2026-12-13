@@ -19,8 +19,8 @@ public sealed class CoreServices
     /// <summary>固定根：账号 / 设置 / Java / 背景 / 皮肤缓存。</summary>
     public string AppDataDir { get; }
 
-    /// <summary>游戏目录：可切换，只有游戏数据跟着它走。</summary>
-    public string BaseDir { get; }
+    /// <summary>游戏目录：可切换，只有游戏数据跟着它走。运行期可用 <see cref="SwitchGameRoot"/> 热切换。</summary>
+    public string BaseDir { get; private set; }
 
     public AuthManager Auth { get; }
 
@@ -92,6 +92,39 @@ public sealed class CoreServices
         Launcher.ManualJavaPath = Settings.ManualJavaPath;
         Launcher.Settings = Settings;
         ApplyJavaStore();
+    }
+
+    /// <summary>
+    /// 运行期热切换游戏目录（哥哥 2026-12-13：「不要做重启才能换文件夹的操作」）。
+    /// <para>PCL 的做法就是「当前目录是一个随时可查的值」（ModFolder.mcFolderSelected 静态可变），
+    /// 换了以后受影响的页面重扫一遍即可，从不重建服务、从不重启。这里同理：
+    /// 子组件都是同一实例（事件订阅不丢），只把它们的根指针拨过去。</para>
+    /// <para>账号 / 设置 / Java 列表固定在 <see cref="AppDataDir"/>，不受影响。
+    /// 返回是否真的换了。</para>
+    /// </summary>
+    public bool SwitchGameRoot(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (GameRoot.Same(BaseDir, trimmed)) return false;
+
+        Directory.CreateDirectory(trimmed);
+        GameRoot.Remember(trimmed);
+        var old = BaseDir;
+        BaseDir = trimmed;
+
+        // 若散落的账号/设置还躺在新目录里（老版本遗留），幂等搬回固定根
+        MigrateFromGameRoot("accounts.json");
+        MigrateFromGameRoot("settings.json");
+        MigrateFromGameRoot("javas.json");
+
+        Versions.SetRoot(BaseDir);
+        Downloads.SetRoot(BaseDir);
+        Launcher.SetRoot(BaseDir);
+        ApplyJavaStore();
+
+        Helpers.DebugLog.Write($"实例文件夹热切换: {old} -> {BaseDir}（无需重启）");
+        return true;
     }
 
     /// <summary>游戏目录（实例存档所在）。</summary>

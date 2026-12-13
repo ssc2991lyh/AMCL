@@ -4,11 +4,11 @@ using Microsoft.UI.Xaml.Controls;
 namespace AMCL.Helpers;
 
 /// <summary>
-/// 「实例文件夹」（数据根）的交互：挑文件夹、切换、重启。
+/// 「实例文件夹」（数据根）的交互：挑文件夹、切换。
 /// <para>抽出来的原因：实例管理页的下拉框、文件夹管理页的按钮都要这套流程，
 /// 各写一份必然走岔（提示文案不一样、归一化漏做、忘了给 picker 挂窗口句柄 -> COM 抛）。</para>
-/// <para>⚠️ 切换根目录**必须重启生效**：<c>CoreServices</c> 里的版本/下载/实例各个组件在构造时
-/// 就把 BaseDir 吃死了，运行期换会一半新一半旧，比不换更糟。</para>
+/// <para>⚠️ 切换现在是<b>热生效</b>（2026-12-13 哥哥要求去掉重启）：CoreServices.SwitchGameRoot
+/// 把版本/下载/启动器的根指针拨过去，调用方只需要在切换后重扫一遍列表。</para>
 /// </summary>
 public static class GameFolderActions
 {
@@ -44,34 +44,37 @@ public static class GameFolderActions
     }
 
     /// <summary>
-    /// 切到某个目录。跟当前根相同则什么也不做；否则记档 + 提示重启（可选立即重启）。
-    /// 返回是否真的换了。
+    /// 切到某个目录。跟当前根相同则什么也不做；否则热切换（记档 + 拨根指针，无需重启）。
+    /// 返回是否真的换了。调用方在返回 true 后自己重扫列表。
     /// </summary>
     public static async Task<bool> SwitchAsync(XamlRoot? xamlRoot, string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
         if (Core.GameRoot.Same(path, App.Services.BaseDir)) return false;
 
-        Core.GameRoot.Remember(path);
-        DebugLog.Write($"实例文件夹切换: {App.Services.BaseDir} -> {path}");
-
+        // 切之前确认一下：正在跑的下载/启动指向的还是旧目录（新根里不会有它们写一半的东西）
         var dialog = new ContentDialog
         {
-            Title = "实例文件夹已切换",
+            Title = "切换实例文件夹",
             Content = new TextBlock
             {
-                Text = $"新文件夹：\n{path}\n\n重启 AMCL 后生效。" +
-                       "\n（当前窗口里的列表还是旧文件夹的内容，重启会把新文件夹里的实例读出来。）" +
-                       "\n\n账号、设置、Java 列表不受影响，它们固定存在 %APPDATA%\\AMCL。",
+                Text = $"要切换到：\n{path}\n\n" +
+                       "立即生效，不用重启。账号、设置、Java 列表不受影响。\n" +
+                       "如果当前有游戏正在运行或下载进行中，建议等它们结束后再切。",
                 TextWrapping = TextWrapping.Wrap,
             },
-            PrimaryButtonText = "立即重启",
-            CloseButtonText = "稍后",
+            PrimaryButtonText = "切换",
+            CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = xamlRoot,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary) RestartApp();
-        return true;
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return false;
+
+        var changed = App.Services.SwitchGameRoot(path);
+        DebugLog.Write(changed
+            ? $"实例文件夹切换: 热切换完成 -> {path}"
+            : "实例文件夹切换: 未变更（同目录）");
+        return changed;
     }
 
     /// <summary>拉一个新进程再关自己。拉不起来就只关自己，让用户手动再开。</summary>
