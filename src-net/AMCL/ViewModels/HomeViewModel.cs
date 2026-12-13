@@ -192,7 +192,9 @@ public partial class HomeViewModel : ObservableObject
                 // 损坏的图退默认
             }
         }
-        BackgroundImage = null;
+        // 没换过 / 换的图丢了 → 用内嵌的默认背景（art-dreamhaven，2026-12-13 哥哥指定）；
+        // 连内嵌资源都缺才退渐变
+        BackgroundImage = Helpers.DefaultBackground.Load();
     }
 
     [RelayCommand]
