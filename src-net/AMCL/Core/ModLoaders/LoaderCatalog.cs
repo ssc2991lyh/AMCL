@@ -422,8 +422,10 @@ public static class LoaderCatalog
 
     /// <summary>
     /// Fabric：一个 loader 版本对所有 MC 版本通用，所以范围就是「全版本」。
-    /// <para>⚠️ 只列稳定版。以前把每个 build 都塞进来，一个 MC 版本就能有上百条预览，
-    /// 列表里一片「预览」标签（实测被指「列了一堆」）。稳定版一个没有时才退回最新的预览。</para>
+    /// <para>⚠️ <b>Fabric 的 stable 标记不可信</b>（2026-12-13 哥哥实测「只剩 0.20.1 了?」）：
+    /// /loader 返回 255 个版本里只有 0.20.1 标了 stable——社区早就弃用这个标志，
+    /// 后续版本全是 stable:false。所以<b>全部列出</b>，按版本名模式识别预览
+    /// （-beta/-pre/-alpha），推荐标记给最新的正式版。</para>
     /// </summary>
     private static async Task<List<LoaderVersionInfo>> FabricAllAsync(CancellationToken ct)
     {
@@ -434,25 +436,35 @@ public static class LoaderCatalog
         var (installerUrl, installerVer) = await FabricInstallerAsync(ct).ConfigureAwait(false);
 
         var list = new List<LoaderVersionInfo>();
+        var recommendedMarked = false;
         foreach (var item in arr)
         {
             // ⚠️ 两种返回结构：/loader/{mc} 是 {loader:{version,stable}}，
             // 不限版本的 /loader 是扁平的 {version,stable} —— 只认前者会得到空列表
             var version = item.StrAt("loader.version") ?? item.Str("version");
             if (string.IsNullOrEmpty(version)) continue;
-            var recommended = (item.At("loader") ?? item).Bool("stable");
             var prerelease = ModLoaderClient.IsPrerelease(version);
+            string? label;
+            if (prerelease) label = "预览版";
+            else if (!recommendedMarked)
+            {
+                label = "推荐版本";
+                recommendedMarked = true;
+            }
+            else label = null;
             list.Add(new LoaderVersionInfo(
-                version, null,
-                recommended ? "推荐版本" : (prerelease ? "预览版" : null),
-                prerelease,
+                version, null, label, prerelease,
                 installerUrl, $"fabric-installer-{installerVer}.jar", "全版本"));
         }
 
-        return CutAfterFirstRelease(list);
+        return list;
     }
 
-    /// <summary>Quilt：同 Fabric，一个 loader 版本通吃，范围记「全版本」；默认只列稳定版。</summary>
+    /// <summary>
+    /// Quilt：同 Fabric，一个 loader 版本通吃，范围记「全版本」。
+    /// <para>⚠️ Quilt meta 的 stable 标记同样不可信（310 个版本里 0 个 stable），
+    /// 处理方式和 Fabric 一致：全部列出，按版本名识别预览，推荐标记给最新正式版。</para>
+    /// </summary>
     private static async Task<List<LoaderVersionInfo>> QuiltAllAsync(CancellationToken ct)
     {
         var json = await MetaHttp.GetStringAsync($"{QuiltMeta}/loader", ct).ConfigureAwait(false);
@@ -460,17 +472,26 @@ public static class LoaderCatalog
                   ?? throw new IOException("Quilt 加载器列表解析失败");
 
         var list = new List<LoaderVersionInfo>();
+        var recommendedMarked = false;
         foreach (var item in arr)
         {
             var version = item.StrAt("loader.version") ?? item.Str("version");
             if (string.IsNullOrEmpty(version)) continue;
             var pre = ModLoaderClient.IsPrerelease(version);
+            string? label;
+            if (pre) label = "预览版";
+            else if (!recommendedMarked)
+            {
+                label = "推荐版本";
+                recommendedMarked = true;
+            }
+            else label = null;
             list.Add(new LoaderVersionInfo(
-                version, null, pre ? "预览版" : null, pre,
+                version, null, label, pre,
                 QuiltInstallerLatest, "quilt-installer.jar", "全版本"));
         }
 
-        return CutAfterFirstRelease(list);
+        return list;
     }
 
     /// <summary>OptiFine：BMCLAPI 的 versionlist 一次给全部 MC 版本的所有补丁。</summary>

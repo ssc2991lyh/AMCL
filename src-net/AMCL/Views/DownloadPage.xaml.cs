@@ -50,6 +50,7 @@ public sealed partial class DownloadPage : Page
     /// <summary>下载前选去向：列全部实例（默认版本隔离目录）+「仅下载不安装」。取消返回 null。</summary>
     private async Task<DownloadTarget?> PickTargetAsync()
     {
+        // 2026-12-13 哥哥标注：弹窗里的说明文字删掉，选项「实例： X」改成「X」
         var combo = new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -59,20 +60,10 @@ public sealed partial class DownloadPage : Page
             SelectedItem = VM.SelectedTarget,
         };
 
-        var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(new TextBlock
-        {
-            Text = "选哪个实例，模组 / 资源包 / 光影就装进哪个实例自己的目录（版本隔离）。\n"
-                 + "选「仅下载」则落到 AMCL\\downloads 公共文件夹。",
-            Opacity = 0.75,
-            TextWrapping = TextWrapping.Wrap,
-        });
-        panel.Children.Add(combo);
-
         var dialog = new ContentDialog
         {
             Title = "安装到哪个实例？",
-            Content = panel,
+            Content = combo,
             PrimaryButtonText = "下载",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
@@ -277,16 +268,11 @@ public sealed partial class DownloadPage : Page
 
     private void Filter_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (TypeCombo == null || LoaderCombo == null || SortCombo == null) return;
+        if (TypeCombo == null || CommunityLoaderCombo == null || SortCombo == null) return;
         VM.SetCommunityFilters(
             TypeCombo.SelectedItem as ComboOption,
-            LoaderCombo.SelectedItem as ComboOption,
+            CommunityLoaderCombo.SelectedItem as ComboOption,
             SortCombo.SelectedItem as ComboOption);
-    }
-
-    private void Target_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (TargetCombo.SelectedItem is DownloadTarget t) VM.SelectedTarget = t;
     }
 
     private async void Search_Click(object sender, RoutedEventArgs e)

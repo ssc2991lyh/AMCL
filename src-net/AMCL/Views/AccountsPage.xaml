@@ -45,7 +45,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Border Width="32" Height="32" CornerRadius="16"
+                                <Border Width="32" Height="32" CornerRadius="3"
                                         Background="{x:Bind AvatarBrush}">
                                     <Grid>
                                         <Image Source="{x:Bind AvatarSource, Mode=OneWay}"
@@ -95,7 +95,7 @@
 
                     <!-- 头部：头像 + 名字 + 登录方式 -->
                     <StackPanel Orientation="Horizontal" Spacing="16">
-                        <Border Width="72" Height="72" CornerRadius="36"
+                        <Border Width="72" Height="72" CornerRadius="6"
                                 Background="{x:Bind VM.AvatarBrush, Mode=OneWay}">
                             <Grid>
                                 <Image Source="{x:Bind VM.AvatarSource, Mode=OneWay}" Stretch="UniformToFill"
@@ -114,17 +114,22 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- UUID -->
+                    <!-- UUID（2026-12-13 哥哥标注：默认不明文，右侧 复制 + 显示明文 两个按钮） -->
                     <StackPanel Spacing="6">
                         <TextBlock Text="UUID" FontSize="13" Opacity="0.9" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBox Text="{x:Bind VM.Uuid, Mode=OneWay}" IsReadOnly="True"
+                            <TextBox Text="{x:Bind VM.UuidDisplay, Mode=OneWay}" IsReadOnly="True"
                                      FontFamily="Consolas" FontSize="12" />
-                            <Button Grid.Column="1" Click="CopyUuid_Click"
+                            <Button Grid.Column="1" Click="ToggleUuid_Click"
+                                    ToolTipService.ToolTip="显示 / 隐藏明文">
+                                <FontIcon Glyph="&#xE7B3;" FontSize="14" />
+                            </Button>
+                            <Button Grid.Column="2" Click="CopyUuid_Click"
                                     ToolTipService.ToolTip="复制 UUID">
                                 <FontIcon Glyph="&#xE8C8;" FontSize="14" />
                             </Button>
@@ -170,8 +175,6 @@
                                                    Visibility="{x:Bind VM.NoBody, Mode=OneWay}" />
                                     </Grid>
                                 </Border>
-                                <TextBlock Text="{x:Bind VM.SkinHint, Mode=OneWay}" FontSize="12" Opacity="0.55"
-                                           HorizontalAlignment="Center" />
                             </StackPanel>
 
                             <!-- 披风：和皮肤卡片同高，图按 10:16 竖着摆，不铺满 -->
@@ -200,7 +203,7 @@
                                 IsEnabled="{x:Bind VM.CanSetCurrent, Mode=OneWay}" />
                         <Button Content="重新登录" Click="ReLogin_Click"
                                 Visibility="{x:Bind VM.IsServiceAccount, Mode=OneWay}" />
-                        <Button Content="打开皮肤站" Click="OpenProfile_Click"
+                        <Button Content="{x:Bind VM.OpenProfileLabel, Mode=OneWay}" Click="OpenProfile_Click"
                                 Visibility="{x:Bind VM.IsServiceAccount, Mode=OneWay}" />
                         <Button Content="移除账户" Click="Remove_Click" />
                     </StackPanel>

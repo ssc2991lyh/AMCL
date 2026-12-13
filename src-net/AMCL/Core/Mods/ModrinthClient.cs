@@ -74,8 +74,8 @@ public static class ModrinthClient
     public static readonly (string Id, string Label)[] Loaders =
     {
         ("", "不限"),
-        ("fabric", "Fabric"),
         ("forge", "Forge"),
+        ("fabric", "Fabric"),
         ("neoforge", "NeoForge"),
         ("quilt", "Quilt"),
     };

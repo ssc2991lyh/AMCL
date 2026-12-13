@@ -31,8 +31,6 @@
             <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                 <TextBlock Text="{x:Bind VM.Title}" FontSize="20" FontWeight="SemiBold"
                            TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{x:Bind VM.Subtitle}" FontSize="12" Opacity="0.6"
-                           TextWrapping="Wrap" MaxWidth="820" />
             </StackPanel>
         </Grid>
 
@@ -47,8 +45,6 @@
                         <TextBox Text="{x:Bind VM.InstanceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  PlaceholderText="例如 1.20.1 生存" MaxWidth="420"
                                  HorizontalAlignment="Left" />
-                        <TextBlock Text="只是启动器里显示的名字，之后在实例设置里还能改。"
-                                   FontSize="11" Opacity="0.45" />
                     </StackPanel>
                 </Border>
 
@@ -56,8 +52,6 @@
                 <Border Style="{StaticResource CardBorderStyle}">
                     <StackPanel Spacing="10">
                         <TextBlock Text="模组加载器" Style="{StaticResource CardTitleStyle}" />
-                        <TextBlock Text="一个实例只能挂一个主加载器（Forge / NeoForge / Fabric / Quilt 互斥）。选「原版」就什么都不装。"
-                                   FontSize="11" Opacity="0.5" TextWrapping="Wrap" />
 
                         <ListView x:Name="LoaderList"
                                   ItemsSource="{x:Bind VM.Choices}"

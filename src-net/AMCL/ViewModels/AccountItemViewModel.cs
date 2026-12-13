@@ -27,9 +27,32 @@ public partial class AccountItemViewModel : ObservableObject
 
     public string Name => Model.Name;
 
-    public string Subtitle => Model.Email != null
-        ? $"{Model.LoginTypeText} · {Model.Email}"
-        : Model.LoginTypeText;
+    /// <summary>列表副标题：第三方登录直接写站点名（2026-12-13 哥哥标注：邮箱标在这里不太好）。</summary>
+    public string Subtitle => Model.LoginType switch
+    {
+        LoginType.Yggdrasil => "第三方登录 · " + SiteLabel(Model.YggdrasilRoot),
+        _ => Model.LoginTypeText,
+    };
+
+    /// <summary>皮肤站简称（LittleSkin / MSL Skin / 域名）。</summary>
+    public static string SiteLabel(string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root)) return "外置登录";
+        try
+        {
+            var host = new Uri(root).Host;
+            return host switch
+            {
+                var h when h.Contains("littleskin", StringComparison.OrdinalIgnoreCase) => "LittleSkin",
+                var h when h.Contains("mslmc", StringComparison.OrdinalIgnoreCase) => "MSL Skin",
+                _ => host,
+            };
+        }
+        catch
+        {
+            return "外置登录";
+        }
+    }
 
     [ObservableProperty] private bool _isCurrent;
 

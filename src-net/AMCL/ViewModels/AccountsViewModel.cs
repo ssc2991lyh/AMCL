@@ -42,7 +42,16 @@ public partial class AccountsViewModel : ObservableObject
 
     [ObservableProperty] private string _playerName = "";
     [ObservableProperty] private string _accountSubtitle = "";
-    [ObservableProperty] private string _uuid = "";
+    
+    /// <summary>UUID 默认不明文显示（2026-12-13 哥哥标注），点眼睛按钮切换。</summary>
+    [ObservableProperty] private bool _uuidVisible;
+
+    public string UuidDisplay => UuidVisible ? Uuid : "········-····-····-····-············";
+
+    partial void OnUuidVisibleChanged(bool value) => OnPropertyChanged(nameof(UuidDisplay));
+
+    partial void OnUuidChanged(string value) => OnPropertyChanged(nameof(UuidDisplay));
+[ObservableProperty] private string _uuid = "";
     [ObservableProperty] private bool _isCurrent;
     [ObservableProperty] private string _statusText = "";
     [ObservableProperty] private bool _isRefreshing;
@@ -146,6 +155,7 @@ public partial class AccountsViewModel : ObservableObject
         PlayerName = "";
         AccountSubtitle = "";
         Uuid = "";
+        UuidVisible = false;
         IsCurrent = false;
         AvatarSource = null;
         BodySource = null;
@@ -161,11 +171,13 @@ public partial class AccountsViewModel : ObservableObject
         PlayerName = model.Name;
         AccountSubtitle = DescribeAccount(model);
         Uuid = model.Uuid;
+        UuidVisible = false;
         IsCurrent = _services.Auth.Current?.Id == model.Id;
         StatusText = "";
         AvatarLetter = AvatarFactory.LetterFor(model.Name);
         AvatarBrush = AvatarFactory.BrushFor(model.Uuid);
         OnPropertyChanged(nameof(IsServiceAccount));
+        OnPropertyChanged(nameof(OpenProfileLabel));
         _ = LoadImagesAsync(model);
     }
 
@@ -174,9 +186,9 @@ public partial class AccountsViewModel : ObservableObject
     {
         return model.LoginType switch
         {
-            LoginType.Yggdrasil => $"第三方账户 · {SiteName(model.YggdrasilRoot)}",
+            LoginType.Yggdrasil => $"第三方账户 · {AccountItemViewModel.SiteLabel(model.YggdrasilRoot)}",
             LoginType.Microsoft => "微软账户",
-            _ => "离线账户 · 本地生成 UUID",
+            _ => "离线账户",
         };
     }
 
@@ -227,7 +239,29 @@ public partial class AccountsViewModel : ObservableObject
         }
 
         if (model.CapeUrl is { } capeUrl)
+        {
             cape = await SkinStore.LoadCapeAsync(q, baseDir, capeUrl, model.Uuid, 10);
+        }
+        else if (model.LoginType == LoginType.Yggdrasil
+                 && !string.IsNullOrWhiteSpace(model.YggdrasilRoot))
+        {
+            // 披风缺失时自动补拉一次档案（哥哥 2026-12-13：「这个平台的披风怎么也没了」——
+            // 登录时档案可能还没带披风，后续皮肤站上装备了也不会自己出现）
+            try
+            {
+                var profile = await YggdrasilClient.FetchProfileAsync(model.YggdrasilRoot, model.Uuid);
+                var capeUrl2 = YggdrasilClient.ExtractCapeUrl(profile);
+                if (capeUrl2 != null)
+                {
+                    _services.Auth.UpdateSkinInfo(model.Id, null, capeUrl2);
+                    cape = await SkinStore.LoadCapeAsync(q, baseDir, capeUrl2, model.Uuid, 10);
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Write(ex, "自动补拉披风失败 " + model.Name);
+            }
+        }
 
         if (token != _loadToken) return; // 已切到别的账号，丢弃
 
@@ -358,11 +392,24 @@ public partial class AccountsViewModel : ObservableObject
         }
     }
 
+    /// <summary>打开按钮文案：正版 = 档案编辑（minecraft.net），第三方 = 皮肤站（2026-12-13 哥哥标注）。</summary>
+    public string OpenProfileLabel => Selected?.Model.LoginType == LoginType.Microsoft
+        ? "打开档案编辑"
+        : "打开皮肤站";
+
     /// <summary>跳皮肤站的皮肤管理页（上传/换肤仍在站上做，启动器只读）。</summary>
     [RelayCommand]
     private void OpenProfilePage()
     {
         if (Selected is not { } item) return;
+        if (item.Model.LoginType == LoginType.Microsoft)
+        {
+            Process.Start(new ProcessStartInfo("https://www.minecraft.net/msaprofile/mygames/editprofile")
+            {
+                UseShellExecute = true,
+            });
+            return;
+        }
         var root = item.Model.YggdrasilRoot;
         if (string.IsNullOrWhiteSpace(root))
         {

@@ -80,6 +80,9 @@ public sealed partial class AccountsPage : Page
     private void OpenProfile_Click(object sender, RoutedEventArgs e)
         => VM.OpenProfilePageCommand.Execute(null);
 
+    private void ToggleUuid_Click(object sender, RoutedEventArgs e)
+        => VM.UuidVisible = !VM.UuidVisible;
+
     private async void RefreshSkin_Click(object sender, RoutedEventArgs e)
         => await VM.RefreshSkinCommand.ExecuteAsync(null);
 

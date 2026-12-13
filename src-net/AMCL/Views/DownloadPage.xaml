@@ -160,15 +160,11 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- 标题（上方那行小字 = 分类所属分组，左栏不再重复写） -->
+            <!-- 标题（2026-12-13 哥哥标注：大标题/副标题/无版本提示都删，页面直接从工具栏开始） -->
             <StackPanel Grid.Row="0" Spacing="2">
                 <TextBlock Text="{x:Bind VM.GroupLabel, Mode=OneWay}"
                            FontSize="11" Opacity="0.5" Margin="0,0,0,-2"
                            Visibility="{x:Bind VM.ShowGroupLabel, Mode=OneWay}" />
-                <TextBlock Text="{x:Bind VM.CategoryTitle, Mode=OneWay}"
-                           FontSize="22" FontWeight="SemiBold" />
-                <TextBlock Text="{x:Bind VM.CategoryHint, Mode=OneWay}"
-                           FontSize="12" Opacity="0.6" TextWrapping="Wrap" MaxWidth="720" />
             </StackPanel>
 
             <!-- 工具栏 -->
@@ -197,9 +193,11 @@
                           PlaceholderText="选择 Minecraft 版本"
                           Visibility="{x:Bind VM.ShowGameVersionPicker, Mode=OneWay}" />
 
+                <!-- 2026-12-13 哥哥标注：工具栏这行提示删掉 -->
                 <TextBlock Grid.Column="2" Text="{x:Bind VM.EmptyHint, Mode=OneWay}"
                            FontSize="12" Opacity="0.55" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" />
+                           TextTrimming="CharacterEllipsis"
+                           Visibility="{x:Bind VM.ShowVersionList, Mode=OneWay}" />
 
                 <Button Grid.Column="3" Content="刷新" VerticalAlignment="Center"
                         Style="{StaticResource GhostButtonStyle}"
@@ -303,24 +301,16 @@
                               ItemsSource="{x:Bind VM.TypeOptions}" DisplayMemberPath="Label"
                               SelectedItem="{x:Bind VM.SelectedType, Mode=OneWay}"
                               SelectionChanged="Filter_SelectionChanged" />
-                    <ComboBox x:Name="LoaderCombo" MinWidth="110"
-                              ItemsSource="{x:Bind VM.LoaderOptions}" DisplayMemberPath="Label"
-                              SelectedItem="{x:Bind VM.SelectedLoader, Mode=OneWay}"
-                              SelectionChanged="Filter_SelectionChanged" />
                     <ComboBox x:Name="SortCombo" MinWidth="110"
                               ItemsSource="{x:Bind VM.SortOptions}" DisplayMemberPath="Label"
                               SelectedItem="{x:Bind VM.SelectedSort, Mode=OneWay}"
                               SelectionChanged="Filter_SelectionChanged" />
-                    <ComboBox x:Name="GameVersionSearchCombo" MinWidth="140"
-                              ItemsSource="{x:Bind VM.GameVersions}"
-                              SelectedItem="{x:Bind VM.SelectedGameVersion, Mode=OneWay}"
-                              SelectionChanged="GameVersion_SelectionChanged"
-                              PlaceholderText="Minecraft 版本" />
-                    <ComboBox x:Name="TargetCombo" MinWidth="220"
-                              ItemsSource="{x:Bind VM.Targets}" DisplayMemberPath="Label"
-                              SelectedItem="{x:Bind VM.SelectedTarget, Mode=OneWay}"
-                              SelectionChanged="Target_SelectionChanged"
-                              PlaceholderText="下载到…" />
+                    <!-- 2026-12-13 哥哥标注：「下载到...」下拉删掉（下载时已弹实例选择），这个位置改「模组加载器」筛选 -->
+                    <ComboBox x:Name="CommunityLoaderCombo" MinWidth="140"
+                              ItemsSource="{x:Bind VM.LoaderOptions}" DisplayMemberPath="Label"
+                              SelectedItem="{x:Bind VM.SelectedLoader, Mode=OneWay}"
+                              SelectionChanged="Filter_SelectionChanged"
+                              PlaceholderText="模组加载器" />
                 </StackPanel>
 
                 <!-- 结果 -->

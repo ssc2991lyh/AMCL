@@ -105,12 +105,8 @@ public partial class DownloadPageViewModel : ObservableObject
             ? (ModrinthClient.ProjectTypes.FirstOrDefault(t => t.Id == CategoryId).Label ?? CategoryId)
             : LoaderCatalog.Display(CategoryId);
         GroupLabel = IsCommunity ? "社区资源" : "安装";
-        CategoryHint = IsVanilla
-            ? "选一个版本直接创建实例；下载走 BMCLAPI 镜像，国内一般满速。"
-            : IsCommunity
-                ? "从 Modrinth 搜索并下载，可直接落到某个实例的 mods / resourcepacks / shaderpacks。"
-                : LoaderCatalog.Hint(CategoryId) +
-                  " 列表默认列「全部版本」，括号里是这一版适配的 MC 版本。";
+        // Hint 只给 LiteLoader / LabyMod 这种「官网入口」页用（2026-12-13 哥哥标注删掉各页副标题）
+        CategoryHint = IsWebsiteOnly ? LoaderCatalog.Hint(CategoryId) : "";
 
         Versions.Clear();
         SelectedVersion = null;
@@ -441,7 +437,7 @@ public partial class DownloadPageViewModel : ObservableObject
 
     partial void OnIsSearchingChanged(bool value) => OnPropertyChanged(nameof(HasNoResults));
 
-    /// <summary>实例增删后刷新下载去向列表（进页面时调）。</summary>
+    /// <summary>实例增删后刷新下载去向列表（进页面时调）。选项名就是实例名（2026-12-13 哥哥标注去掉「实例：」前缀）。</summary>
     public void ReloadTargets()
     {
         var keep = SelectedTarget?.Label;
@@ -450,7 +446,7 @@ public partial class DownloadPageViewModel : ObservableObject
         foreach (var inst in InstanceStore.Load(_services.BaseDir)
                      .Where(i => i.Kind == InstanceKind.Java))
         {
-            Targets.Add(new DownloadTarget($"实例：{inst.Name}", inst.Name));
+            Targets.Add(new DownloadTarget(inst.Name, inst.Name));
         }
         SelectedTarget = Targets.FirstOrDefault(t => t.Label == keep) ?? Targets[0];
     }

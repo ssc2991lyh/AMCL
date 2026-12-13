@@ -71,15 +71,15 @@ public partial class VersionInstallViewModel : ObservableObject
 
     public string VersionId { get; }
     public string Title => $"安装 Minecraft {VersionId}";
-    public string Subtitle =>
-        "在这里一次选好加载器，装完直接能玩；不用先建原版实例再回去补加载器。";
 
-    /// <summary>实例名（可改）。</summary>
+    /// <summary>实例名（可改）。选加载器 / 版本时自动重排（2026-12-13 哥哥标注），改完仍可手动编辑。</summary>
     [ObservableProperty] private string _instanceName = "";
 
     public ObservableCollection<LoaderChoiceViewModel> Choices { get; }
 
     [ObservableProperty] private LoaderChoiceViewModel? _selectedChoice;
+
+    private LoaderChoiceViewModel? _hookedChoice;
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusText = "";
@@ -119,6 +119,25 @@ public partial class VersionInstallViewModel : ObservableObject
         OnPropertyChanged(nameof(HasVersions));
         OnPropertyChanged(nameof(VersionHint));
         if (value is { IsVanilla: false }) _ = EnsureVersionsAsync(value);
+
+        // 实例名随加载器版本变化（2026-12-13 哥哥标注：26.4-Fabric_0.19.3 这种）
+        if (_hookedChoice != null) _hookedChoice.PropertyChanged -= OnChoicePropertyChanged;
+        _hookedChoice = value;
+        if (value != null) value.PropertyChanged += OnChoicePropertyChanged;
+        UpdateSuggestedName();
+    }
+
+    private void OnChoicePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LoaderChoiceViewModel.SelectedVersion)) UpdateSuggestedName();
+    }
+
+    private void UpdateSuggestedName()
+    {
+        var choice = SelectedChoice;
+        InstanceName = choice is null or { IsVanilla: true }
+            ? $"{VersionId} 实例"
+            : $"{VersionId}-{choice.Display}_{choice.SelectedVersion?.Version ?? "…"}";
     }
 
     /// <summary>懒加载某个加载器的版本列表（每个加载器只拉一次）。</summary>
