@@ -68,6 +68,19 @@
             </Setter>
         </Style>
 
+        <!-- 玻璃卡片（哥哥 2026-12-13 标注：主页右下启动卡做成左下那种玻璃效果）：
+             白色半透明 + 顶部略亮的光泽渐变 + 描边，模拟磨砂玻璃。
+             ⚠️ WinUI 3 没有「对应用内内容做真模糊」的原生能力（Acrylic 采样的是窗口背后的桌面），
+             所以这里用玻璃拟态：足够透，底图亮处自然透出光感。 -->
+        <LinearGradientBrush x:Key="GlassCardBrush" StartPoint="0,0" EndPoint="0.3,1">
+            <GradientStop Color="#A6FFFFFF" Offset="0"/>
+            <GradientStop Color="#8CFFFFFF" Offset="0.55"/>
+            <GradientStop Color="#C4FFFFFF" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="GlassStrokeBrush" Color="#8CFFFFFF"/>
+        <SolidColorBrush x:Key="GlassTextPrimary" Color="#F01B1B1B"/>
+        <SolidColorBrush x:Key="GlassTextSecondary" Color="#99000000"/>
+
         <!-- 启动按钮：深色按压钮。内阴影用「顶暗底亮」渐变叠层模拟
              （WinUI 无原生 InnerShadow，Win2D 不值当），叠层同圆角裁剪不溢出。 -->
         <Style x:Key="LaunchButtonStyle" TargetType="Button">
@@ -109,9 +122,10 @@
                                     </VisualState>
                                 </VisualStateGroup>
                             </VisualStateManager.VisualStateGroups>
-                            <Border Background="#121A2C" BorderBrush="#24FFFFFF"
-                                    BorderThickness="1" CornerRadius="8"/>
-                            <Border Background="#1E2C46" CornerRadius="8" Opacity="0" x:Name="LaunchHover"/>
+                            <Border Background="#F21B1B1B" BorderBrush="#33000000"
+                                    BorderThickness="1" CornerRadius="10"/>
+                            <Border Background="#FFFFFF" Opacity="0.10" CornerRadius="10" x:Name="LaunchHover"/>
+                            <Border Background="#000000" Opacity="0" CornerRadius="10" x:Name="LaunchPress"/>
                             <Border CornerRadius="8" x:Name="LaunchInset">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -169,9 +183,9 @@
                                     </VisualState>
                                 </VisualStateGroup>
                             </VisualStateManager.VisualStateGroups>
-                            <Border Background="#121A2C" BorderBrush="#24FFFFFF"
+                            <Border Background="#33FFFFFF" BorderBrush="#4D000000"
                                     BorderThickness="1" CornerRadius="20"/>
-                            <Border Background="#1E2C46" CornerRadius="20" Opacity="0" x:Name="ArrowHover"/>
+                            <Border Background="#FFFFFF" Opacity="0.35" CornerRadius="20" x:Name="ArrowHover"/>
                             <Border CornerRadius="20" x:Name="ArrowInset">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -182,7 +196,7 @@
                                 </Border.Background>
                             </Border>
                             <TextBlock x:Name="ArrowContent" Text="&#x003E;" FontSize="16"
-                                       FontWeight="SemiBold" Foreground="White"
+                                       FontWeight="SemiBold" Foreground="#E61B1B1B"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                     </ControlTemplate>
@@ -231,8 +245,8 @@
                     HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="28,0,0,24">
             <!-- 2026-12-13 哥哥：点卡片直接弹切换账号小框，不再跳转账户管理页；右边的箭头删掉 -->
             <Button Padding="16,12" MinWidth="0" MinHeight="0"
-                    CornerRadius="12" Background="#CC141E30"
-                    BorderBrush="#33FFFFFF" BorderThickness="1"
+                    CornerRadius="14" Background="{StaticResource GlassCardBrush}"
+                    BorderBrush="{StaticResource GlassStrokeBrush}" BorderThickness="1"
                     ToolTipService.ToolTip="切换账号">
                 <StackPanel Orientation="Horizontal" Spacing="14">
                     <Border Width="56" Height="56" CornerRadius="6"
@@ -246,8 +260,10 @@
                         </Grid>
                     </Border>
                     <StackPanel VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Text="{x:Bind VM.PlayerName, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
-                        <TextBlock Text="{x:Bind VM.LoginBadge, Mode=OneWay}" FontSize="12" Foreground="White" Opacity="0.65"/>
+                        <TextBlock Text="{x:Bind VM.PlayerName, Mode=OneWay}" FontSize="18" FontWeight="SemiBold"
+                                   Foreground="{StaticResource GlassTextPrimary}"/>
+                        <TextBlock Text="{x:Bind VM.LoginBadge, Mode=OneWay}" FontSize="12"
+                                   Foreground="{StaticResource GlassTextSecondary}"/>
                     </StackPanel>
                 </StackPanel>
                 <Button.Flyout>
@@ -289,16 +305,20 @@
 
         <!-- 右下：启动栏 -->
         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                Margin="0,0,28,24" Padding="18,14" CornerRadius="12" MinWidth="280"
-                Background="#CC141E30" BorderBrush="#33FFFFFF" BorderThickness="1">
+                Margin="0,0,28,24" Padding="18,14" CornerRadius="14" MinWidth="280"
+                Background="{StaticResource GlassCardBrush}"
+                BorderBrush="{StaticResource GlassStrokeBrush}" BorderThickness="1">
             <StackPanel Spacing="10">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="启动实例" FontSize="13" Foreground="White" Opacity="0.65" VerticalAlignment="Center"/>
+                    <TextBlock Text="启动实例" FontSize="13" VerticalAlignment="Center"
+                               Foreground="{StaticResource GlassTextSecondary}"/>
                     <ProgressRing Width="16" Height="16" IsActive="{x:Bind VM.IsBusy, Mode=OneWay}"
                                   Visibility="{x:Bind VM.IsBusy, Mode=OneWay}" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Text="{x:Bind VM.InstanceName, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
-                <TextBlock Text="{x:Bind VM.InstanceSub, Mode=OneWay}" FontSize="12" Foreground="White" Opacity="0.6"/>
+                <TextBlock Text="{x:Bind VM.InstanceName, Mode=OneWay}" FontSize="18" FontWeight="SemiBold"
+                           Foreground="{StaticResource GlassTextPrimary}"/>
+                <TextBlock Text="{x:Bind VM.InstanceSub, Mode=OneWay}" FontSize="12"
+                           Foreground="{StaticResource GlassTextSecondary}"/>
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
