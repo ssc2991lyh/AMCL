@@ -42,6 +42,23 @@ public sealed record PackBinding(
 public sealed record PackFile(
     string Path, string Sha256, long Size, string? Preset, string? OptionalGroup);
 
+/// <summary>
+/// 「撤回问题版本」指令（梦鱼 withdrawals）。**每一版都会重复携带，直到服主明确结束**。
+/// <para>命中玩家本地副本时：版本类（VERSION）移入备份；移除类（REMOVAL）也移入备份，
+/// 且该路径在发布清单里还有内容时用新内容替换。</para>
+/// </summary>
+public sealed record PackWithdrawalItem(
+    string Sha256, long Size, string Path, string? ComponentId, string? Version)
+{
+    /// <summary>模组按整个 <c>mods/</c> 目录搜（改了名/重下过的同一版本也能认出来）。</summary>
+    public bool ModScoped => ComponentId != null
+        || (Path.StartsWith("mods/", StringComparison.OrdinalIgnoreCase)
+            && Path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase));
+}
+
+public sealed record PackWithdrawal(
+    string Id, string Reason, bool Removal, IReadOnlyList<PackWithdrawalItem> Items);
+
 /// <summary>发布清单（ReleaseManifest）里客户端真正要用的字段。</summary>
 public sealed record PackManifest(
     int SchemaVersion,
@@ -56,6 +73,7 @@ public sealed record PackManifest(
     IReadOnlyList<PackFile> Files,
     IReadOnlyDictionary<string, bool> OptionalGroups,
     int Withdrawals,
+    IReadOnlyList<PackWithdrawal> WithdrawalList,
     int Corrections,
     int CleanupDirectories,
     bool HasPackRoot,
@@ -90,6 +108,25 @@ public sealed record PackManifest(
                 .Select(v => v!)
                 .ToList();
 
+            var withdrawalList = new List<PackWithdrawal>();
+            foreach (var w in o.Arr("withdrawals"))
+            {
+                var items = new List<PackWithdrawalItem>();
+                foreach (var it in w.Arr("items"))
+                {
+                    var itemPath = it.Str("path");
+                    if (string.IsNullOrEmpty(itemPath)) continue;
+                    items.Add(new PackWithdrawalItem(
+                        it.Str("sha256") ?? "", it.Long("size"), itemPath,
+                        it.Str("componentId"), it.Str("version")));
+                }
+                withdrawalList.Add(new PackWithdrawal(
+                    w.Str("id") ?? "",
+                    w.Str("reason") ?? "",
+                    string.Equals(w.Str("kind"), "REMOVAL", StringComparison.OrdinalIgnoreCase),
+                    items));
+            }
+
             return new PackManifest(
                 (int)o.Long("schemaVersion", 1),
                 o.Str("projectId") ?? "",
@@ -100,7 +137,8 @@ public sealed record PackManifest(
                 o.Str("changelog") ?? "",
                 o.At("branding")?.Str("productName"),
                 capabilities, files, groups,
-                o.Arr("withdrawals").Count,
+                withdrawalList.Sum(w => w.Items.Count),
+                withdrawalList,
                 o.Arr("corrections").Count,
                 o.Arr("cleanupDirectories").Count,
                 o.At("packRoot") is JsonObject,

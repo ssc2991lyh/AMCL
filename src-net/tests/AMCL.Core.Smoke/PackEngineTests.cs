@@ -27,6 +27,7 @@ public static class PackEngineTests
     {
         _check = check;
         TestPlanner(check);
+        TestWithdrawal(check);
         TestRecovery(check);
         await TestEndToEndAsync(check);
     }
@@ -70,7 +71,7 @@ public static class PackEngineTests
                     new("initial-done.jar", ShaOf("NEW"), 3, "INITIAL", null),
                     new("defaultconfig-changed.jar", ShaOf("NEW"), 3, "DEFAULT_CONFIG", null),
                 },
-                new Dictionary<string, bool>(), 0, 0, 0, false, false);
+                new Dictionary<string, bool>(), 0, new List<PackWithdrawal>(), 0, 0, false, false);
 
             var installed = new PackInstallState { ProjectId = "test", ReleaseId = "r1", Sequence = 1 };
             installed.Files["removed.jar"] = new PackInstallState.PackFileState(
@@ -99,10 +100,67 @@ public static class PackEngineTests
             C("下载体积只统计要装的", plan.DownloadBytes > 0 && plan.InstallCount == 2,
                 $"install={plan.InstallCount} bytes={plan.DownloadBytes}");
 
-            // 不支持的能力要拒绝
-            var bad = manifest with { Withdrawals = 2 };
+            // 还不支持的能力要明确拒绝（撤回已实现，所以拿纠正指令来测）
+            var bad = manifest with { Corrections = 2 };
             var badPlan = PackPlanner.Create(bad, local, installed, maintenance, prefs);
-            C("清单带问题版本指令 → 明确拒绝", badPlan.Unsupported != null, badPlan.Unsupported);
+            C("清单带纠正指令 → 明确拒绝", badPlan.Unsupported != null, badPlan.Unsupported);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    // ---------------- 1.5 撤回问题版本 ----------------
+
+    private static void TestWithdrawal(Action<string, bool, string?> check)
+    {
+        Console.WriteLine("== 31b. 撤回问题版本（服主已移除的模组） ==");
+        var root = TempDir("withdraw");
+        try
+        {
+            var local = PackLocalState.For(root, "DreamingFishUpdater");
+            local.EnsureDirectories();
+
+            // 本地有三个副本：
+            //  Bad.jar      内容 = 被撤回的哈希（正常命中）
+            //  Renamed.jar  内容相同但改了名（模组按 componentId+version 认）
+            //  Fine.jar     正常模组，不该被动
+            Write(root, "mods/Bad.jar", "BAD-MOD");
+            Write(root, "mods/Renamed.jar", "BAD-MOD");
+            Write(root, "mods/Fine.jar", "FINE-MOD");
+
+            var manifest = new PackManifest(1, "test", "r3", 3, "1.0", "0.2.0", "", "测试包",
+                new[] { "maintenance-policy-v2" },
+                new List<PackFile>
+                {
+                    new("mods/Fine.jar", ShaOf("FINE-MOD"), 8, "SYNC", null),
+                    // 清单里还有 Bad.jar，但内容是新版 → 应当替换
+                    new("mods/Bad.jar", ShaOf("BAD-MOD-V2"), 10, "SYNC", null),
+                },
+                new Dictionary<string, bool>(),
+                2,
+                new List<PackWithdrawal>
+                {
+                    new("w1", "服主已移除 Bad", true, new List<PackWithdrawalItem>
+                    {
+                        new(ShaOf("BAD-MOD"), 7, "mods/Bad.jar", null, null),
+                        new(ShaOf("BAD-MOD"), 7, "mods/Whatever.jar", "badmod", "1.0"),
+                    }),
+                },
+                0, 0, false, false);
+
+            var plan = PackPlanner.Create(manifest, local, null,
+                new PackMaintenanceState(), PackPreferences.Parse(null));
+            PackOp Op(string path) => plan.Operations.First(o => o.Path == path);
+
+            C("被撤回的文件即使内容相同也强制替换（清单里还有）",
+                Op("mods/Bad.jar").Kind == PackOpKind.Install);
+            C("正常模组不受影响", Op("mods/Fine.jar").Kind == PackOpKind.Keep);
+            C("改名副本按哈希也能命中，但清单没它就移走",
+                plan.Operations.Any(o => o.Path == "mods/Renamed.jar"
+                    && o.Kind == PackOpKind.Remove), null);
+            C("撤回不再被当成不支持能力", plan.Unsupported == null, plan.Unsupported);
         }
         finally
         {

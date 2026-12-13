@@ -53,6 +53,12 @@ public static class PackPlanner
         long downloadBytes = 0;
         var manifestPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        // 服主撤回的问题版本：本地命中的副本一律要动（替换成新版或直接移走）
+        var withdrawn = PackWithdrawalMatcher
+            .FindHits(local.InstanceRoot, manifest.WithdrawalList)
+            .GroupBy(h => h.Path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
         foreach (var file in manifest.Files)
         {
             var path = PackMaintenanceState.Normalize(file.Path);
@@ -61,8 +67,9 @@ public static class PackPlanner
             var preset = file.Preset.ToPreset(null);
             var localFile = Path.Combine(local.InstanceRoot, path.Replace('/', Path.DirectorySeparatorChar));
             var exists = File.Exists(localFile);
-            var sameAsPublished = exists && PackObjectClient.Sha256Of(localFile)
-                .Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
+            var sameAsPublished = exists && !withdrawn.ContainsKey(path)
+                && PackObjectClient.Sha256Of(localFile)
+                    .Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
 
             if (sameAsPublished)
             {
@@ -99,6 +106,17 @@ public static class PackPlanner
             downloadBytes += file.Size;
         }
 
+        // 被撤回、但这一版清单里没有的副本 → 移入备份（服主已移除）
+        foreach (var (path, hit) in withdrawn)
+        {
+            if (manifestPaths.Contains(path)) continue;   // 清单里还有 → 上面已替换
+            if (operations.Any(o => string.Equals(o.Path, path, StringComparison.OrdinalIgnoreCase))) continue;
+            var localFile = Path.Combine(local.InstanceRoot, path.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(localFile)) continue;
+            operations.Add(new PackOp(PackOpKind.Remove, path, null,
+                hit.Withdrawal.Removal ? "服主已移除" : "服主撤回了问题版本"));
+        }
+
         // 上一版装过、这一版清单里没有了 → 按 preset 决定删不删
         if (installed != null)
         {
@@ -120,7 +138,6 @@ public static class PackPlanner
     {
         // 这几块我们还没实现：宁可明确拒绝，也不按错语义动玩家文件
         var missing = new List<string>();
-        if (manifest.Withdrawals > 0) missing.Add($"问题版本指令 {manifest.Withdrawals} 条");
         if (manifest.Corrections > 0) missing.Add($"纠正指令 {manifest.Corrections} 条");
         if (manifest.CleanupDirectories > 0) missing.Add($"清理目录 {manifest.CleanupDirectories} 个");
         if (manifest.HasConfigPatches) missing.Add("配置合并规则");
@@ -133,8 +150,10 @@ public static class PackPlanner
     {
         if (plan.Unsupported != null) return "不支持：" + plan.Unsupported;
         if (plan.IsEmpty) return "本地已是最新，无需下载";
+        var withdrawn = plan.Operations.Count(o => o.Reason.Contains("服主"));
         return $"需要下载 {plan.InstallCount} 个文件（{plan.DownloadBytes / 1048576.0:F1} MB）"
                + (plan.RemoveCount > 0 ? $"、移除 {plan.RemoveCount} 个" : "")
+               + (withdrawn > 0 ? $"、处理服主撤回 {withdrawn} 个" : "")
                + (plan.KeepCount > 0 ? $"、保留 {plan.KeepCount} 个" : "");
     }
 }
