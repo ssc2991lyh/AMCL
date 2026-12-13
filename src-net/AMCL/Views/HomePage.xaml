@@ -68,18 +68,18 @@
             </Setter>
         </Style>
 
-        <!-- 玻璃卡片（哥哥 2026-12-13 标注：主页右下启动卡做成左下那种玻璃效果）：
-             白色半透明 + 顶部略亮的光泽渐变 + 描边，模拟磨砂玻璃。
+        <!-- 玻璃卡片（哥哥 2026-12-13 标注：白玻璃在深色模式太突兀 → 改深色玻璃）：
+             极轻的黑色半透明 + 顶部略亮的光泽渐变 + 极淡白描边。
              ⚠️ WinUI 3 没有「对应用内内容做真模糊」的原生能力（Acrylic 采样的是窗口背后的桌面），
              所以这里用玻璃拟态：足够透，底图亮处自然透出光感。 -->
         <LinearGradientBrush x:Key="GlassCardBrush" StartPoint="0,0" EndPoint="0.3,1">
-            <GradientStop Color="#A6FFFFFF" Offset="0"/>
-            <GradientStop Color="#8CFFFFFF" Offset="0.55"/>
-            <GradientStop Color="#C4FFFFFF" Offset="1"/>
+            <GradientStop Color="#73000000" Offset="0"/>
+            <GradientStop Color="#59000000" Offset="0.55"/>
+            <GradientStop Color="#80000000" Offset="1"/>
         </LinearGradientBrush>
-        <SolidColorBrush x:Key="GlassStrokeBrush" Color="#8CFFFFFF"/>
-        <SolidColorBrush x:Key="GlassTextPrimary" Color="#F01B1B1B"/>
-        <SolidColorBrush x:Key="GlassTextSecondary" Color="#99000000"/>
+        <SolidColorBrush x:Key="GlassStrokeBrush" Color="#1FFFFFFF"/>
+        <SolidColorBrush x:Key="GlassTextPrimary" Color="#FFFFFFFF"/>
+        <SolidColorBrush x:Key="GlassTextSecondary" Color="#B3FFFFFF"/>
 
         <!-- 启动按钮：深色按压钮。内阴影用「顶暗底亮」渐变叠层模拟
              （WinUI 无原生 InnerShadow，Win2D 不值当），叠层同圆角裁剪不溢出。 -->
@@ -122,16 +122,14 @@
                                     </VisualState>
                                 </VisualStateGroup>
                             </VisualStateManager.VisualStateGroups>
-                            <Border Background="#F21B1B1B" BorderBrush="#33000000"
+                            <Border Background="#2EFFFFFF" BorderBrush="#4DFFFFFF"
                                     BorderThickness="1" CornerRadius="10"/>
-                            <Border Background="#FFFFFF" Opacity="0.10" CornerRadius="10" x:Name="LaunchHover"/>
-                            <Border Background="#000000" Opacity="0" CornerRadius="10" x:Name="LaunchPress"/>
-                            <Border CornerRadius="8" x:Name="LaunchInset">
+                            <Border Background="#FFFFFF" Opacity="0.18" CornerRadius="10" x:Name="LaunchHover"/>
+                            <Border CornerRadius="10" x:Name="LaunchInset" Opacity="0">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#59000000" Offset="0"/>
-                                        <GradientStop Color="#00000000" Offset="0.55"/>
-                                        <GradientStop Color="#14FFFFFF" Offset="1"/>
+                                        <GradientStop Color="#33000000" Offset="0"/>
+                                        <GradientStop Color="#00000000" Offset="0.6"/>
                                     </LinearGradientBrush>
                                 </Border.Background>
                             </Border>
@@ -147,8 +145,9 @@
 
         <!-- 「>」圆形按钮：同一套质感，真圆角 -->
         <Style x:Key="LaunchArrowButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="40"/>
+            <Setter Property="Width" Value="38"/>
             <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="0"/>
             <Setter Property="UseSystemFocusVisuals" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -183,21 +182,12 @@
                                     </VisualState>
                                 </VisualStateGroup>
                             </VisualStateManager.VisualStateGroups>
-                            <Border Background="#33FFFFFF" BorderBrush="#4D000000"
-                                    BorderThickness="1" CornerRadius="20"/>
-                            <Border Background="#FFFFFF" Opacity="0.35" CornerRadius="20" x:Name="ArrowHover"/>
-                            <Border CornerRadius="20" x:Name="ArrowInset">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#59000000" Offset="0"/>
-                                        <GradientStop Color="#00000000" Offset="0.55"/>
-                                        <GradientStop Color="#14FFFFFF" Offset="1"/>
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                            </Border>
-                            <TextBlock x:Name="ArrowContent" Text="&#x003E;" FontSize="16"
-                                       FontWeight="SemiBold" Foreground="#E61B1B1B"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <!-- 2026-12-13 哥哥：不要套圈、不要字符箭头 → 无底透明按钮 + Fluent 图标 -->
+                            <Border Background="Transparent" CornerRadius="8"/>
+                            <Border Background="#FFFFFF" Opacity="0" CornerRadius="8" x:Name="ArrowHover"/>
+                            <FontIcon x:Name="ArrowContent" Glyph="&#xE76C;" FontSize="13"
+                                      Foreground="#D9FFFFFF"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                     </ControlTemplate>
                 </Setter.Value>
