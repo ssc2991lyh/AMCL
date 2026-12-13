@@ -12,6 +12,12 @@ public sealed class AppSettings
     /// <summary>新建实例默认内存上限（MB）。</summary>
     public int DefaultMemoryMb { get; set; } = 2048;
 
+    /// <summary>内存分配模式：auto = 按系统内存自动（哥哥 2026-13 引用 PCL 的思路），manual = 用 DefaultMemoryMb。</summary>
+    public bool MemoryAuto { get; set; } = true;
+
+    /// <summary>下载源：auto = BMCLAPI 健康走镜像失败回官方（默认）；mirror = 只走镜像；official = 只走官方。</summary>
+    public string DownloadSource { get; set; } = "auto";
+
     /// <summary>主页背景图路径（%APPDATA%\AMCL\backgrounds\ 内的副本；空 = 默认渐变）。</summary>
     public string BackgroundImagePath { get; set; } = "";
 

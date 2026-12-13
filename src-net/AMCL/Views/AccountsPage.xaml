@@ -163,6 +163,14 @@
                             <!-- 皮肤 -->
                             <StackPanel Grid.Column="0" Spacing="6">
                                 <TextBlock Text="皮肤" FontSize="12" Opacity="0.7" />
+                                <StackPanel Orientation="Horizontal" Spacing="8"
+                                            Visibility="{x:Bind VM.CanEditSkin, Mode=OneWay}">
+                                    <Button Content="预设皮肤" Click="PresetSkin_Click"
+                                            ToolTipService.ToolTip="用内嵌的 Steve / Alex（按 UUID 选）" Padding="10,3" FontSize="12"/>
+                                    <Button Content="上传皮肤…" Click="UploadSkin_Click"
+                                            ToolTipService.ToolTip="选一张 png 皮肤贴图（64x64）" Padding="10,3" FontSize="12"/>
+                                    <Button Content="恢复默认" Click="ClearSkin_Click" Padding="10,3" FontSize="12"/>
+                                </StackPanel>
                                 <Border Height="352" CornerRadius="8"
                                         Background="{ThemeResource LayerFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">

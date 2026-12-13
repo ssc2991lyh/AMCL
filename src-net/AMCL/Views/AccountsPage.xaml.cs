@@ -80,6 +80,33 @@ public sealed partial class AccountsPage : Page
     private void OpenProfile_Click(object sender, RoutedEventArgs e)
         => VM.OpenProfilePageCommand.Execute(null);
 
+    private async void PresetSkin_Click(object sender, RoutedEventArgs e)
+    {
+        // 预设 = 内嵌 Steve/Alex 里挑一张（按当前 UUID 奇偶取反，保证和默认不同）
+        var item = VM.Selected;
+        if (item == null) return;
+        var png = Helpers.DefaultSkins.SkinBytes(item.Model.Uuid);
+        var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "amcl-preset-skin.png");
+        await System.IO.File.WriteAllBytesAsync(tmp, png ?? Array.Empty<byte>());
+        await VM.ApplyOfflineSkinAsync(tmp);
+    }
+
+    private async void UploadSkin_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new Windows.Storage.Pickers.FileOpenPicker
+        {
+            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary,
+        };
+        picker.FileTypeFilter.Add(".png");
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+        var file = await picker.PickSingleFileAsync();
+        if (file != null) await VM.ApplyOfflineSkinAsync(file.Path);
+    }
+
+    private async void ClearSkin_Click(object sender, RoutedEventArgs e)
+        => await VM.ApplyOfflineSkinAsync(null);
+
     private void ToggleUuid_Click(object sender, RoutedEventArgs e)
         => VM.UuidVisible = !VM.UuidVisible;
 

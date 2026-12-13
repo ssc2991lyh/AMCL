@@ -70,6 +70,8 @@ public partial class InstanceDetailViewModel : ObservableObject
         _windowHeight = Instance.WindowHeight > 0 ? Instance.WindowHeight : 480;
         _autoJava = string.IsNullOrWhiteSpace(Instance.JavaPath);
         _description = Instance.Description ?? "";
+        _instanceServerAddress = Instance.ServerAddress ?? "";
+        _instanceJvmArgs = Instance.ExtraJvmArgs ?? "";
         _isFavorite = Instance.IsFavorite;
 
         GameNav = new List<NavItem>
@@ -169,8 +171,7 @@ public partial class InstanceDetailViewModel : ObservableObject
         ? "还没启动过"
         : Instance.LastPlayed.ToString("yyyy-MM-dd HH:mm");
 
-    public string DescriptionText => string.IsNullOrWhiteSpace(Instance.Description)
-        ? "还没有描述。写两句话，方便以后认出这个整合包是干嘛的。"
+    public string DescriptionText => string.IsNullOrWhiteSpace(Instance.Description)        ? "还没有描述。写两句话，方便以后认出这个整合包是干嘛的。"
         : Instance.Description!;
 
     // ==================== 左侧二级导航 ====================
@@ -225,6 +226,26 @@ public partial class InstanceDetailViewModel : ObservableObject
         SaveToDisk();
         OnPropertyChanged(nameof(DescriptionText));
         StatusText = "描述已保存";
+    }
+
+    // ---------- 启动选项（每实例设置，2026-12-13 哥哥标注：不该挂在全局设置上） ----------
+
+    /// <summary>启动后自动进入的服务器地址；空 = 只启动游戏。留空回退全局存量配置（GameLauncher 里兜底）。</summary>
+    [ObservableProperty] private string _instanceServerAddress = "";
+
+    /// <summary>实例级自定义 JVM 参数；空 = 只用内置调优组。</summary>
+    [ObservableProperty] private string _instanceJvmArgs = "";
+
+    partial void OnInstanceServerAddressChanged(string value)
+    {
+        Instance.ServerAddress = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        SaveToDisk();
+    }
+
+    partial void OnInstanceJvmArgsChanged(string value)
+    {
+        Instance.ExtraJvmArgs = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        SaveToDisk();
     }
 
     /// <summary>

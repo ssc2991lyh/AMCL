@@ -135,6 +135,21 @@ public class AuthManager
         return acc;
     }
 
+    /// <summary>
+    /// 设置/清除离线账户的自定义皮肤（哥哥 2026-12-13：本地账户的皮肤要能自定义）。
+    /// path = png 全路径；null = 清除（回到默认 Steve/Alex）。
+    /// </summary>
+    public Account? SetOfflineSkin(string id, string? skinPath)
+    {
+        var existing = _accounts.FirstOrDefault(a => a.Id == id);
+        if (existing == null) return null;
+        var updated = existing with { OfflineSkinPath = skinPath };
+        Replace(updated);
+        if (_current?.Id == id) _current = updated;
+        Save();
+        return updated;
+    }
+
     /// <summary>Yggdrasil 外置登录：同站同角色更新令牌，否则新建账号并置为当前。</summary>
     /// <param name="skinUrl">皮肤地址。authenticate 响应的角色档案不带 textures，需调用方从公开档案端点补。</param>
     /// <param name="capeUrl">披风地址，同上；不传则尝试从 profile 里解。</param>

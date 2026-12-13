@@ -257,10 +257,26 @@ public static class JavaDetector
         return first;
     }
 
+    /// <summary>
+    /// Zulu JDK 直链（Azul CDN，哥哥 2026-12-13 提供；国内可用，解压即用的 zip 版）。
+    /// BMCLAPI 的 /java/list 目前 403，先用这份。
+    /// </summary>
+    public static string? ZuluUrl(int requiredMajor) => requiredMajor switch
+    {
+        25 => "https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip",
+        21 => "https://cdn.azul.com/zulu/bin/zulu21.54.201-ca-jdk21.0.13.1-win_x64.zip",
+        17 => "https://cdn.azul.com/zulu/bin/zulu17.70.201-ca-jdk17.0.21.1-win_x64.zip",
+        11 => "https://cdn.azul.com/zulu/bin/zulu11.92.201-ca-jdk11.0.33.1-win_x64.zip",
+        8 => "https://cdn.azul.com/zulu/bin/zulu8.98.0.201-ca-jdk8.0.514-win_x64.zip",
+        _ => null,
+    };
+
     /// <summary>没找到 Java 时给用户看的人话引导。</summary>
     public static string InstallGuideText(int requiredMajor) =>
         $"启动 Minecraft {requiredMajor} 需要 Java {requiredMajor} 或更高版本，但未在电脑上检测到。\n\n" +
-        "请安装任一发行版（任选其一，装完点\"重新检测\"）：\n" +
+        "直链下载（解压后在 Java 管理页添加里面的 bin\\java.exe）：\n" +
+        (ZuluUrl(requiredMajor) is { } zulu ? $"  · Zulu JDK {requiredMajor}（Azul CDN）：{zulu}\n\n" : "\n") +
+        "其他发行版（任选其一，装完点\"重新检测\"）：\n" +
         "  · Eclipse Temurin (Adoptium)：https://adoptium.net\n" +
         "  · Microsoft Build of OpenJDK：https://aka.ms/download-jdk\n" +
         "  · Azul Zulu：https://www.azul.com/downloads/\n\n" +

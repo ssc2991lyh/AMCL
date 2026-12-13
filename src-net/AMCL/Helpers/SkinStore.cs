@@ -31,6 +31,26 @@ public static class SkinStore
         return await ToSourceAsync(queue, bmp, $"head {uuid}").ConfigureAwait(false);
     }
 
+    // ---------- 本地皮肤文件（离线账户自定义，2026-12-13 哥哥标注） ----------
+
+    /// <summary>从本地 png 渲染头像（离线账户自定义皮肤）。</summary>
+    public static async Task<SoftwareBitmapSource?> LoadHeadFromLocalAsync(
+        DispatcherQueue? queue, string skinPath, int size = 128)
+    {
+        var png = File.ReadAllBytes(skinPath);
+        var bmp = await SkinRenderer.RenderHeadAsync(png, size).ConfigureAwait(false);
+        return bmp == null ? null : await ToSourceAsync(queue, bmp, "local head").ConfigureAwait(false);
+    }
+
+    /// <summary>从本地 png 渲染全身立绘（离线账户自定义皮肤）。</summary>
+    public static async Task<SoftwareBitmapSource?> LoadBodyFromLocalAsync(
+        DispatcherQueue? queue, string skinPath, int scale = 10)
+    {
+        var png = File.ReadAllBytes(skinPath);
+        var bmp = await SkinRenderer.RenderBodyAsync(png, scale).ConfigureAwait(false);
+        return bmp == null ? null : await ToSourceAsync(queue, bmp, "local body").ConfigureAwait(false);
+    }
+
     /// <summary>离线账号默认头像（内嵌 Steve/Alex，按 UUID 奇偶选，规则同 PCL McSkinSex）。</summary>
     public static async Task<SoftwareBitmapSource?> LoadDefaultHeadAsync(
         DispatcherQueue? queue, string uuid, int size = 128)

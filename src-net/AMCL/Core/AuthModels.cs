@@ -33,6 +33,12 @@ public sealed record Account(
     /// <summary>账号展示用邮箱（Yggdrasil 登录填的邮箱；离线为空）。</summary>
     [JsonPropertyName("email")] public string? Email { get; init; }
 
+    /// <summary>
+    /// 离线账户自定义皮肤（png 全路径）。哥哥 2026-12-13：本地账户的皮肤要能自定义——
+    /// 选预设或上传自己的。启动离线游戏时用本机 profile 服务 + authlib-injector 注入游戏。
+    /// </summary>
+    [JsonPropertyName("offlineSkinPath")] public string? OfflineSkinPath { get; init; }
+
     /// <summary>访问令牌（Yggdrasil accessToken / 微软 session token）。</summary>
     [JsonPropertyName("accessToken")] public string? AccessToken { get; init; }
 

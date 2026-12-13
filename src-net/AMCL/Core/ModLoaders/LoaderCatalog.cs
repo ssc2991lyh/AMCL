@@ -150,7 +150,8 @@ public static class LoaderCatalog
     };
 
     /// <summary>该加载器是否有可导出的安装器 jar（false = 只能给官网链接）。</summary>
-    public static bool HasInstallerJar(string id) => id is not (LiteLoader or LabyMod);
+    // LiteLoader 现在走 BMCLAPI 镜像拿 jar（官网停更但镜像有），只有 LabyMod 没有安装器
+    public static bool HasInstallerJar(string id) => id != LabyMod;
 
     /// <summary>页面上给用户看的一句话说明，讲清楚「导出的是什么、怎么用」。</summary>
     public static string Hint(string id) => id switch
@@ -201,7 +202,7 @@ public static class LoaderCatalog
             Quilt => await ListQuiltAsync(gameVersion, ct).ConfigureAwait(false),
             OptiFine => await ListOptiFineAsync(gameVersion, ct).ConfigureAwait(false),
             Cleanroom => await ListCleanroomAsync(ct).ConfigureAwait(false),
-            LiteLoader => new List<LoaderVersionInfo>(),
+            LiteLoader => await ListLiteLoaderAsync(gameVersion, ct).ConfigureAwait(false),
             LabyMod => new List<LoaderVersionInfo>(),
             _ => throw new ArgumentException("未知加载器: " + loaderId),
         };
@@ -316,10 +317,67 @@ public static class LoaderCatalog
             Quilt => await QuiltAllAsync(ct).ConfigureAwait(false),
             OptiFine => await OptiFineAllAsync(ct).ConfigureAwait(false),
             Cleanroom => await ListCleanroomAsync(ct).ConfigureAwait(false),
-            LiteLoader => new List<LoaderVersionInfo>(),
+            LiteLoader => await LiteLoaderAllAsync(ct).ConfigureAwait(false),
             LabyMod => new List<LoaderVersionInfo>(),
             _ => throw new ArgumentException("未知加载器: " + loaderId),
         };
+    }
+
+    /// <summary>
+    /// LiteLoader：官网（dl.liteloader.com）早就停更，BMCLAPI 有镜像（哥哥 2026-12-13 提供的文档）。
+    /// <para><c>/liteloader/list</c> 列出全部条目（16 个 MC 版本，RELEASE/SNAPSHOT 各半）；
+    /// jar 直拼 BMCLAPI 文档给的规则：</para>
+    /// <para>RELEASE → <c>/maven/com/mumfrey/liteloader/{mcversion}/liteloader-{version}.jar</c>
+    /// SNAPSHOT → <c>/maven/com/mumfrey/liteloader/{version}/liteloader-{version}.jar</c></para>
+    /// </summary>
+    private static async Task<List<LoaderVersionInfo>> LiteLoaderAllAsync(CancellationToken ct)
+    {
+        var json = await MetaHttp.GetStringAsync($"{BmclApi}/liteloader/list", ct).ConfigureAwait(false);
+        var arr = JsonNode.Parse(json) as JsonArray
+                  ?? throw new IOException("LiteLoader 镜像列表解析失败");
+
+        var list = new List<LoaderVersionInfo>();
+        foreach (var item in arr)
+        {
+            var mc = item.Str("mcversion");
+            var version = item.StrAt("build.version");
+            var stream = item.StrAt("build.stream") ?? "RELEASE";
+            if (string.IsNullOrEmpty(mc) || string.IsNullOrEmpty(version)) continue;
+
+            var folder = stream == "SNAPSHOT" ? version : mc;
+            var url = $"{BmclApi}/maven/com/mumfrey/liteloader/{folder}/liteloader-{version}.jar";
+            var pre = stream != "RELEASE";
+            list.Add(new LoaderVersionInfo(
+                version, mc, pre ? "SNAPSHOT" : null, pre,
+                url, $"liteloader-{version}.jar", mc));
+        }
+
+        // 按 MC 版本从新到旧
+        return list
+            .OrderByDescending(x => x.McRange, VersionComparer.Instance)
+            .ToList();
+    }
+
+    /// <summary>按 MC 版本筛 LiteLoader（全量列表很短，直接筛）。</summary>
+    private static async Task<List<LoaderVersionInfo>> ListLiteLoaderAsync(
+        string gameVersion, CancellationToken ct)
+        => (await LiteLoaderAllAsync(ct).ConfigureAwait(false))
+            .Where(x => string.Equals(x.McRange, gameVersion, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+    /// <summary>MC 版本号比较（1.21.11 > 1.21.9 > 1.7.10）；解析不了的不参与排序。</summary>
+    private sealed class VersionComparer : IComparer<string>
+    {
+        public static readonly VersionComparer Instance = new();
+        public int Compare(string? a, string? b) => Score(b).CompareTo(Score(a));
+        private static long Score(string? v)
+        {
+            if (string.IsNullOrEmpty(v)) return 0;
+            long score = 0;
+            foreach (var part in v.Split('.', '-', '_'))
+                if (int.TryParse(part, out var n)) score = score * 1000 + n;
+            return score;
+        }
     }
 
     // ---------- 全量目录（不限 MC 版本） ----------
@@ -427,9 +485,27 @@ public static class LoaderCatalog
     /// 后续版本全是 stable:false。所以<b>全部列出</b>，按版本名模式识别预览
     /// （-beta/-pre/-alpha），推荐标记给最新的正式版。</para>
     /// </summary>
-    private static async Task<List<LoaderVersionInfo>> FabricAllAsync(CancellationToken ct)
+
+    /// <summary>
+    /// Fabric meta 请求：官方直连失败（国内偶发连不上 meta.fabricmc.net）自动换 BMCLAPI 的
+    /// <c>/fabric-meta</c> 镜像（BMCLAPI 文档给的映射）。302 签名直链不稳时这条路径是救命的。
+    /// </summary>
+    private static async Task<string> FabricGetAsync(string path, CancellationToken ct)
     {
-        var json = await MetaHttp.GetStringAsync($"{FabricMeta}/loader", ct).ConfigureAwait(false);
+        try
+        {
+            return await MetaHttp.GetStringAsync($"{FabricMeta}{path}", ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Helpers.DebugLog.Write($"Fabric meta 直连失败，走 BMCLAPI 镜像: {path}（{ex.Message}）");
+            return await MetaHttp.GetStringAsync($"{BmclApi}/fabric-meta{path}", ct).ConfigureAwait(false);
+        }
+    }
+
+        private static async Task<List<LoaderVersionInfo>> FabricAllAsync(CancellationToken ct)
+    {
+        var json = await FabricGetAsync("/loader", ct).ConfigureAwait(false);
         var arr = JsonNode.Parse(json) as JsonArray
                   ?? throw new IOException("Fabric 加载器列表解析失败");
 
@@ -675,7 +751,7 @@ public static class LoaderCatalog
 
     private static async Task<List<LoaderVersionInfo>> ListFabricAsync(string gameVersion, CancellationToken ct)
     {
-        var loaderJson = await MetaHttp.GetStringAsync($"{FabricMeta}/loader/{gameVersion}", ct)
+        var loaderJson = await FabricGetAsync($"/loader/{gameVersion}", ct)
             .ConfigureAwait(false);
         var loaderArr = JsonNode.Parse(loaderJson) as JsonArray
                         ?? throw new IOException($"Fabric 加载器列表解析失败（{gameVersion}）");
@@ -705,7 +781,7 @@ public static class LoaderCatalog
     /// <summary>Fabric 通用安装器：取最新稳定版的直链。</summary>
     private static async Task<(string Url, string Version)> FabricInstallerAsync(CancellationToken ct)
     {
-        var json = await MetaHttp.GetStringAsync($"{FabricMeta}/installer", ct).ConfigureAwait(false);
+        var json = await FabricGetAsync("/installer", ct).ConfigureAwait(false);
         var arr = JsonNode.Parse(json) as JsonArray
                   ?? throw new IOException("Fabric 安装器版本表解析失败");
 

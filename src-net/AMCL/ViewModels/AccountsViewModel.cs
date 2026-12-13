@@ -112,6 +112,7 @@ public partial class AccountsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsServiceAccount));
         OnPropertyChanged(nameof(CanRefreshSkin));
         OnPropertyChanged(nameof(CanSetCurrent));
+        OnPropertyChanged(nameof(CanEditSkin));
     }
 
     partial void OnAvatarSourceChanged(SoftwareBitmapSource? value)
@@ -227,7 +228,15 @@ public partial class AccountsViewModel : ObservableObject
         CapeHint = model.CapeUrl == null ? "未设置披风" : "加载中…";
 
         SoftwareBitmapSource? head = null, body = null, cape = null;
-        if (model.SkinUrl is { } skinUrl)
+        if (model.LoginType == LoginType.Offline
+            && !string.IsNullOrWhiteSpace(model.OfflineSkinPath)
+            && File.Exists(model.OfflineSkinPath))
+        {
+            // 离线自定义皮肤：渲染本地 png（哥哥 2026-12-13 要求支持选预设/上传）
+            head = await SkinStore.LoadHeadFromLocalAsync(q, model.OfflineSkinPath, 96);
+            body = await SkinStore.LoadBodyFromLocalAsync(q, model.OfflineSkinPath, 10);
+        }
+        else if (model.SkinUrl is { } skinUrl)
         {
             head = await SkinStore.LoadHeadAsync(q, baseDir, skinUrl, model.Uuid, 96);
             body = await SkinStore.LoadBodyAsync(q, baseDir, skinUrl, model.Uuid, 10);
@@ -270,7 +279,9 @@ public partial class AccountsViewModel : ObservableObject
         CapeSource = cape;
         SkinHint = body == null
             ? model.LoginType == LoginType.Offline ? "默认皮肤渲染失败" : "该账号没有可用的皮肤贴图"
-            : $"{(model.SkinUrl != null ? "皮肤已同步" : "默认皮肤")} · 视图为正面拼装";
+            : model.LoginType == LoginType.Offline && model.OfflineSkinPath != null
+                ? "自定义皮肤"
+                : "";
         CapeHint = model.CapeUrl != null && cape == null ? "披风加载失败，可点刷新重试" : "";
 
         DebugLog.Write($"account page {model.Name}: head={head != null} body={body != null} cape={cape != null}");
@@ -396,6 +407,53 @@ public partial class AccountsViewModel : ObservableObject
     public string OpenProfileLabel => Selected?.Model.LoginType == LoginType.Microsoft
         ? "打开档案编辑"
         : "打开皮肤站";
+
+    /// <summary>跳皮肤站的皮肤管理页（上传/换肤仍在站上做，启动器只读）。</summary>
+    /// <summary>离线账户可以自定义皮肤（预设 / 上传）。</summary>
+    public bool CanEditSkin => Selected?.Model.LoginType == LoginType.Offline;
+
+    /// <summary>应用离线自定义皮肤：path 为 png 全路径，null = 清除回默认。</summary>
+    public async Task ApplyOfflineSkinAsync(string? path)
+    {
+        if (Selected is not { } item) return;
+        var model = item.Model;
+        var dest = System.IO.Path.Combine(
+            _services.AppDataDir, "skins", "offline", model.Uuid + ".png");
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dest)!);
+            if (path == null)
+            {
+                _services.Auth.SetOfflineSkin(model.Id, null);
+                if (File.Exists(dest)) File.Delete(dest);
+                SkinStore.Invalidate(_services.AppDataDir, model.Uuid);
+                StatusText = "已恢复默认皮肤";
+            }
+            else
+            {
+                // 验一下是不是 png（8 字节签名），别把 jpg 塞进去让渲染器炸
+                var head = new byte[8];
+                using (var fs = File.OpenRead(path))
+                {
+                    if (await fs.ReadAsync(head) < 8) throw new InvalidOperationException("文件太小");
+                }
+                if (head[0] != 0x89 || head[1] != 0x50 || head[2] != 0x4E || head[3] != 0x47)
+                    throw new InvalidOperationException("只支持 png 格式的皮肤文件");
+                File.Copy(path, dest, overwrite: true);
+                _services.Auth.SetOfflineSkin(model.Id, dest);
+                StatusText = "皮肤已更新（进游戏时通过本机 profile 服务注入）";
+            }
+
+            var keepId = model.Id;
+            Refresh();
+            Selected = Accounts.FirstOrDefault(i => i.Id == keepId);
+        }
+        catch (Exception ex)
+        {
+            StatusText = "";
+            ErrorRaised?.Invoke("换肤失败: " + ex.Message);
+        }
+    }
 
     /// <summary>跳皮肤站的皮肤管理页（上传/换肤仍在站上做，启动器只读）。</summary>
     [RelayCommand]

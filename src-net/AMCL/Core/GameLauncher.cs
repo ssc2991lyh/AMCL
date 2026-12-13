@@ -132,7 +132,7 @@ public class GameLauncher
     public async Task<LaunchResult> LaunchAsync(string versionId, JsonObject detail, string gameName,
         int memoryMb = 2048, string? javaPathOverride = null, string? extraJvmArgs = null,
         int windowWidth = 0, int windowHeight = 0, string? gameDirOverride = null,
-        string? exportScriptPath = null, bool dryRun = false)
+        string? exportScriptPath = null, bool dryRun = false, string? serverAddressOverride = null)
     {
         var account = _auth.Current ?? throw new IOException("请先登录（输入离线昵称）");
 
@@ -240,6 +240,15 @@ public class GameLauncher
             await AddAuthlibInjectorAsync(command, account.YggdrasilRoot!, java.MajorVersion)
                 .ConfigureAwait(false);
         }
+        // 4b'. 离线账户装了自定义皮肤（哥哥 2026-12-13 要求支持）：本机 profile 服务 + authlib-injector，
+        //      游戏从 localhost 查档案拿皮肤（PCL「离线皮肤」同款思路）
+        else if (account.LoginType == LoginType.Offline
+                 && !string.IsNullOrWhiteSpace(account.OfflineSkinPath))
+        {
+            var root = OfflineSkinServer.Register(account.Uuid, account.Name, account.OfflineSkinPath!);
+            if (root != null)
+                await AddAuthlibInjectorAsync(command, root, java.MajorVersion).ConfigureAwait(false);
+        }
         // 4c. 自定义 JVM 参数（先全局，再实例级；追加在内置调优之后）
         command.AddRange(SplitArgs(Settings?.CustomJvmArgs));
         command.AddRange(SplitArgs(extraJvmArgs));
@@ -249,7 +258,9 @@ public class GameLauncher
         // 4e. 主类 + 游戏参数 + 自动进服
         command.Add(mainClass);
         command.AddRange(gameArgs);
-        AddAutoJoinServer(command, detail, Settings?.ServerAddress);
+        // 实例级服务器地址优先（每实例设置，2026-12-13），没填才回退全局存量配置
+        AddAutoJoinServer(command, detail,
+            string.IsNullOrWhiteSpace(serverAddressOverride) ? Settings?.ServerAddress : serverAddressOverride);
 
         var logFile = Path.Combine(_baseDir, "run.log");
 

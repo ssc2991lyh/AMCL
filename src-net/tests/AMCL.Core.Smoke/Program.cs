@@ -916,8 +916,8 @@ Check("列表主标题 = 版本 (适配MC)",
 Check("Forge 需要选 MC 版本", LoaderCatalog.NeedsGameVersion(LoaderCatalog.Forge));
 Check("Cleanroom 不需要选 MC 版本（只有 1.12.2 一条线）",
     !LoaderCatalog.NeedsGameVersion(LoaderCatalog.Cleanroom));
-Check("LiteLoader / LabyMod 没有安装器 jar",
-    !LoaderCatalog.HasInstallerJar(LoaderCatalog.LiteLoader)
+Check("LiteLoader 走 BMCLAPI 镜像后也有 jar 了；只有 LabyMod 没有",
+    LoaderCatalog.HasInstallerJar(LoaderCatalog.LiteLoader)
     && !LoaderCatalog.HasInstallerJar(LoaderCatalog.LabyMod));
 Check("Forge / Fabric 有安装器 jar",
     LoaderCatalog.HasInstallerJar(LoaderCatalog.Forge)

@@ -22,6 +22,10 @@ public static class MirrorManager
     private static bool _alive;
     private static long _lastProbeAt;
 
+    /// <summary>下载源模式：auto = 镜像健康走镜像失败回官方（默认）；mirror = 只走 BMCLAPI；
+    /// official = 只走 Mojang 官方。设置页三选（2026-12-13 哥哥标注）。</summary>
+    public static string Source { get; set; } = "auto";
+
     /// <summary>纯 URL 改写：官方地址 -&gt; BMCLAPI 镜像地址（非官方地址原样返回）。</summary>
     public static string? ToMirror(string? url)
     {
@@ -46,7 +50,12 @@ public static class MirrorManager
     {
         var mirror = ToMirror(officialUrl);
         if (mirror == officialUrl) return officialUrl;
-        return IsAlive() ? mirror! : officialUrl;
+        return Source switch
+        {
+            "official" => officialUrl,
+            "mirror" => mirror!,
+            _ => IsAlive() ? mirror! : officialUrl,
+        };
     }
 
     /// <summary>镜像当前是否可用（探测结果 TTL 缓存，首次调用触发探测，阻塞最长约 5 秒）。</summary>

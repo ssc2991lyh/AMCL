@@ -47,6 +47,10 @@ public sealed class GameInstance
     /// <summary>实例级额外 JVM 参数（空格分隔，叠加在全局自定义参数之后）。</summary>
     public string? ExtraJvmArgs { get; set; }
 
+    /// <summary>实例级「启动后自动进入服务器」地址（哥哥 2026-12-13：这是每实例设置，不是全局）。
+    /// 留空回退全局设置里的值（老用户存量配置）。</summary>
+    public string? ServerAddress { get; set; }
+
     /// <summary>游戏窗口宽（0 = 用版本 JSON 里的默认值）。</summary>
     public int WindowWidth { get; set; }
 

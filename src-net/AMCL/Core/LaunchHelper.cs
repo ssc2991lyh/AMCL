@@ -63,7 +63,8 @@ public static class LaunchHelper
             var result = await services.Launcher
                 .LaunchAsync(instance.VersionId, detail, instance.Name, instance.MemoryMb,
                     instance.JavaPath, instance.ExtraJvmArgs,
-                    instance.WindowWidth, instance.WindowHeight, instance.GameDir)
+                    instance.WindowWidth, instance.WindowHeight, instance.GameDir,
+                    serverAddressOverride: instance.ServerAddress)
                 .ConfigureAwait(false);
             Helpers.DebugLog.Write(
                 $"Launch: 进程已拉起 pid={result.Process!.Id} gameDir={result.GameDir} log={result.LogFile}");
