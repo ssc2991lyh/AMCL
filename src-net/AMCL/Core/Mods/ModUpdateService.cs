@@ -417,13 +417,18 @@ public static class ModUpdateService
             };
 
         if (!sameGame || !sameLoader)
+        {
+            // 2026-12-13 哥哥：这些是启动器该自己处理的事，不该甩给玩家看。
+            // 站上最新版不适配当前 MC 版本/加载器 = 没有可升级版本，静默即可。
+            Helpers.DebugLog.Write(
+                $"更新检查: 「{title}」最新版不适配本实例（game={sameGame} loader={sameLoader}），不提示升级");
             return new ModUpdateInfo
             {
                 LocalPath = path, LocalFileName = localName, Station = ModStation.Modrinth,
                 ProjectId = projectId, ProjectTitle = title, IconUrl = iconUrl,
-                CurrentVersion = curVer, LatestVersion = latestVer,
-                Note = sameGame ? "最新版换了加载器" : "最新版是给别的 MC 版本的",
+                CurrentVersion = curVer, LatestVersion = null, Note = null,
             };
+        }
 
         return new ModUpdateInfo
         {
@@ -610,17 +615,17 @@ public static class ModUpdateService
         var newest = sameVersionFiles.FirstOrDefault();
         if (newest == null)
         {
-            var fallback = files.OrderByDescending(f => f.FileDate).FirstOrDefault();
+            // 2026-12-13 哥哥：兼容性判断是启动器的事，玩家只看「能不能升」。
+            // 站上没有适配当前 MC 版本的文件 = 没有可升级版本，静默，不解释原因。
+            Helpers.DebugLog.Write(
+                $"更新检查: 「{best.Name}」没有适配 {targetMc ?? "?"} 的文件，不提示升级");
             return new ModUpdateInfo
             {
                 LocalPath = jar.Path, LocalFileName = localName,
                 Station = ModStation.CurseForge, ProjectId = best.Id.ToString(),
                 ProjectTitle = best.Name, IconUrl = best.IconUrl,
                 CurrentVersion = LocalCoreName(localName),
-                LatestVersion = fallback?.FileName,
-                Note = string.IsNullOrEmpty(targetMc)
-                    ? "判断不出适配的 MC 版本，先不提示升级"
-                    : $"最新版是给别的 MC 版本的（没有 {targetMc} 的文件）",
+                LatestVersion = null, Note = null,
             };
         }
 
