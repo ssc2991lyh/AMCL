@@ -1461,6 +1461,92 @@ Check("必需依赖：只要 required 且带 project_id 的（embedded/空 id �
 Check("没有依赖声明的版本：RequiredDependencyIds 为空不炸",
     parsed[1].RequiredDependencyIds.Any() == false);
 
+// ---------- 梦鱼部署包识别 / 验签（真实样本） ----------
+var dfsZip = @"D:\Users\SeveEpoch\Desktop\purpur-player-deployment-26.2_0.19.4_6-0.3.5-windows-x64.zip";
+if (File.Exists(dfsZip))
+{
+    Console.WriteLine("== 26. 梦鱼部署包 ==");
+    var pack = AMCL.Core.ServerPack.DeploymentPackage.Inspect(dfsZip);
+    Check("部署包能被识别（绑定 + 清单 + 签名齐备）", pack != null);
+    if (pack != null)
+    {
+        Check("项目绑定解析正确",
+            pack.Binding.ProjectId == "purpur"
+            && pack.Binding.BaseUrl.StartsWith("http")
+            && pack.Binding.PublicKey.Length > 40);
+        Check("清单 Ed25519 签名校验通过", pack.VerifySignature());
+        Check("版本 id 由清单推出（非空、去扩展名）",
+            !string.IsNullOrEmpty(pack.VersionId) && !pack.VersionId.EndsWith(".json"));
+        Check("版本 JSON 与客户端 jar 都在清单里",
+            pack.VersionJsonFile != null && pack.ClientJarFile != null);
+        Check("托管文件数量与体积合理（>500 个、>300MB）",
+            pack.ManagedFiles.Count > 500 && pack.ManagedBytes > 300L * 1048576);
+        Check("非默认可选组会被跳过", pack.DefaultOptionalSkipped > 0);
+        Console.WriteLine("      样本: " + pack.Describe());
+        Console.WriteLine("      版本 id: " + pack.VersionId
+            + " | 版本JSON " + (pack.VersionJsonFile?.Size ?? 0) + "B"
+            + " | jar " + ((pack.ClientJarFile?.Size ?? 0) / 1048576.0).ToString("F1") + "MB");
+    }
+}
+
+// ---------- 27. 梦鱼部署包 → 真正生成一个实例（端到端，含下载） ----------
+if (File.Exists(dfsZip))
+{
+    Console.WriteLine("== 27. 部署包 → 生成实例 ==");
+    var tempRoot = Path.Combine(Path.GetTempPath(), "amcl-pack-e2e-" + Guid.NewGuid().ToString("N")[..8]);
+    try
+    {
+        var services = new AMCL.Core.CoreServices(tempRoot);
+        var importResult = await AMCL.Core.ServerPack.PackImporter.ImportAsync(
+            services, dfsZip, null, CancellationToken.None);
+        Check("导入成功", importResult.Ok);
+        if (importResult.Ok)
+        {
+            var pack = AMCL.Core.ServerPack.DeploymentPackage.Inspect(dfsZip)!;
+            var versionDir = Path.Combine(tempRoot, "versions", pack.VersionId);
+            Check("版本目录已生成", Directory.Exists(versionDir));
+
+            var jsonPath = Path.Combine(versionDir, pack.VersionJsonFile!.Path);
+            Check("版本 JSON 已下载且哈希正确",
+                File.Exists(jsonPath)
+                && AMCL.Core.ServerPack.PackObjectClient.Sha256Of(jsonPath) == pack.VersionJsonFile.Sha256);
+
+            var jarPath = Path.Combine(versionDir, pack.ClientJarFile!.Path);
+            Check("客户端 jar 已下载且哈希正确",
+                File.Exists(jarPath)
+                && AMCL.Core.ServerPack.PackObjectClient.Sha256Of(jarPath) == pack.ClientJarFile.Sha256);
+
+            Check("bootstrap 与玩家端程序都解压到位",
+                File.Exists(Path.Combine(versionDir, ".dreamingfish-bootstrap", "bootstrap-agent.jar"))
+                && Directory.Exists(Path.Combine(versionDir, pack.Binding.PlayerHome, "app")));
+
+            var saved = AMCL.Core.InstanceStore.Load(tempRoot)
+                .FirstOrDefault(i => string.Equals(i.VersionId, pack.VersionId, StringComparison.OrdinalIgnoreCase));
+            Check("实例已注册到 instances.json", saved != null);
+            if (saved != null)
+            {
+                Check("GameDir 指向版本目录（版本隔离）",
+                    string.Equals(saved.GameDir, versionDir, StringComparison.OrdinalIgnoreCase));
+                Check("JVM 参数带 -javaagent（指向 bootstrap-agent.jar）",
+                    saved.ExtraJvmArgs != null
+                    && saved.ExtraJvmArgs.Contains("-javaagent")
+                    && saved.ExtraJvmArgs.Contains("bootstrap-agent.jar"));
+                Check("内存默认跟随全局", saved.MemoryAuto);
+                Console.WriteLine($"      实例: {saved.Name} | GameDir={saved.GameDir}");
+                Console.WriteLine($"      JVM: {saved.ExtraJvmArgs}");
+            }
+        }
+        else
+        {
+            Console.WriteLine("      导入失败原因: " + importResult.Message);
+        }
+    }
+    finally
+    {
+        try { Directory.Delete(tempRoot, recursive: true); } catch { /* 清理失败无所谓 */ }
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine(failed == 0 && skipped == 0
     ? "ALL SMOKE OK"

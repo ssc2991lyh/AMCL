@@ -34,6 +34,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Spacing="2">
@@ -49,10 +50,14 @@
                            Visibility="{x:Bind VM.IsBusy, Mode=OneWay}" />
             </StackPanel>
 
-            <Button Grid.Column="1" Content="Java 管理" Click="OpenJavaPage_Click"
+            <Button Grid.Column="1" Content="导入服务器整合包" Click="ImportServerPack_Click"
+                    Style="{StaticResource CardGhostButtonStyle}" VerticalAlignment="Center"
+                    ToolTipService.ToolTip="选择一个梦鱼（DreamingFish）玩家端首次部署包 zip" />
+
+            <Button Grid.Column="2" Content="Java 管理" Click="OpenJavaPage_Click"
                     Style="{StaticResource CardGhostButtonStyle}" VerticalAlignment="Center" />
 
-            <Button Grid.Column="2" Content="新建实例" Click="NewInstance_Click"
+            <Button Grid.Column="3" Content="新建实例" Click="NewInstance_Click"
                     Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" />
         </Grid>
 

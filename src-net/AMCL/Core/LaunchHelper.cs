@@ -75,8 +75,14 @@ public static class LaunchHelper
 
             // 5. 等游戏窗口真出现（PCL 同款判定）：进程提前退出 → 抛 GameExitedException，
             //    由页面弹「游戏启动后退出」并把 run.log 末尾贴出来；这期间遮罩停在最后一步。
-            progress?.Report(new(LaunchStage.Window, "等待游戏窗口出现…", null));
-            await GameLauncher.WaitForWindowAsync(result.Process!, result.LogFile, progress)
+            //    梦鱼托管包的首启由 javaagent 拦在 premain：玩家端要先校验/补齐几百 MB 才放行，
+            //    5 分钟不够（2026-12-13）。所以命中托管包时把等待上限放到 30 分钟。
+            var packHosted = (instance.ExtraJvmArgs ?? "").Contains("dreamingfish-bootstrap",
+                StringComparison.OrdinalIgnoreCase);
+            progress?.Report(new(LaunchStage.Window,
+                packHosted ? "等待整合包校验与游戏窗口…" : "等待游戏窗口出现…", null));
+            await GameLauncher.WaitForWindowAsync(result.Process!, result.LogFile, progress,
+                    packHosted ? TimeSpan.FromMinutes(30) : null)
                 .ConfigureAwait(false);
             progress?.Report(new(LaunchStage.Window, "游戏窗口已出现", 1));
 
